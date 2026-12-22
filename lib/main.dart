@@ -28,10 +28,36 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+  }
+
+  void _loginWithPhone() {
+    if (_phoneController.text.trim().isNotEmpty) {
+      String userName = _nameController.text.trim().isNotEmpty
+          ? _nameController.text.trim()
+          : _phoneController.text.trim();
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => HomeScreen(
+            currentUserName: userName,
+            currentUserContact: _phoneController.text.trim(),
+          ),
+        ),
+      );
+    }
+  }
 
   void _loginWithEmail() {
     if (_emailController.text.trim().isNotEmpty &&
@@ -45,7 +71,7 @@ class _LoginScreenState extends State<LoginScreen> {
         MaterialPageRoute(
           builder: (context) => HomeScreen(
             currentUserName: userName,
-            currentUserEmail: _emailController.text.trim(),
+            currentUserContact: _emailController.text.trim(),
           ),
         ),
       );
@@ -58,7 +84,7 @@ class _LoginScreenState extends State<LoginScreen> {
       MaterialPageRoute(
         builder: (context) => const HomeScreen(
           currentUserName: 'Google User',
-          currentUserEmail: 'user@gmail.com',
+          currentUserContact: 'user@gmail.com',
         ),
       ),
     );
@@ -68,21 +94,20 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      body: Center(
+      body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24.0),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.chat_bubble_rounded, size: 75, color: Color(0xFF00897B)),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              const Icon(Icons.chat_bubble_rounded, size: 70, color: Color(0xFF00897B)),
+              const SizedBox(height: 10),
               const Text(
                 'Welcome to VEXA',
                 style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Color(0xFF00897B)),
               ),
-              const SizedBox(height: 4),
-              const Text('By AFG Soft', style: TextStyle(fontSize: 14, color: Colors.grey)),
-              const SizedBox(height: 28),
+              const Text('By AFG Soft', style: TextStyle(fontSize: 13, color: Colors.grey)),
+              const SizedBox(height: 24),
               TextField(
                 controller: _nameController,
                 decoration: InputDecoration(
@@ -91,45 +116,108 @@ class _LoginScreenState extends State<LoginScreen> {
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
-                  labelText: 'Gmail Address',
-                  prefixIcon: const Icon(Icons.email),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              const SizedBox(height: 18),
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: TabBar(
+                  controller: _tabController,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(
+                    color: const Color(0xFF00897B),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  labelColor: Colors.white,
+                  unselectedLabelColor: Colors.black87,
+                  tabs: const [
+                    Tab(icon: Icon(Icons.phone), text: 'Phone Number'),
+                    Tab(icon: Icon(Icons.email), text: 'Gmail'),
+                  ],
                 ),
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _passwordController,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: const Icon(Icons.lock),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
               SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _loginWithEmail,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF00897B),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text(
-                    'Login / Sign Up',
-                    style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
+                height: 240,
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    // Tab 1: Phone Login
+                    Column(
+                      children: [
+                        TextField(
+                          controller: _phoneController,
+                          keyboardType: TextInputType.phone,
+                          decoration: InputDecoration(
+                            labelText: 'Phone Number (e.g. +93700000000)',
+                            prefixIcon: const Icon(Icons.phone_android),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: ElevatedButton(
+                            onPressed: _loginWithPhone,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF00897B),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            child: const Text(
+                              'Continue with Phone',
+                              style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    // Tab 2: Gmail Login
+                    Column(
+                      children: [
+                        TextField(
+                          controller: _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: InputDecoration(
+                            labelText: 'Gmail Address',
+                            prefixIcon: const Icon(Icons.email),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _passwordController,
+                          obscureText: true,
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: const Icon(Icons.lock),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: ElevatedButton(
+                            onPressed: _loginWithEmail,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF00897B),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            child: const Text(
+                              'Login with Gmail',
+                              style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 14),
               const Text('OR', style: TextStyle(color: Colors.grey)),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 height: 48,
@@ -137,7 +225,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: _loginWithGoogle,
                   icon: const Icon(Icons.g_mobiledata, size: 32, color: Colors.red),
                   label: const Text(
-                    'Continue with Google (Gmail)',
+                    'Continue with Google',
                     style: TextStyle(fontSize: 15, color: Colors.black87, fontWeight: FontWeight.bold),
                   ),
                   style: OutlinedButton.styleFrom(
@@ -156,12 +244,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
 class HomeScreen extends StatefulWidget {
   final String currentUserName;
-  final String currentUserEmail;
+  final String currentUserContact;
 
   const HomeScreen({
     super.key,
     required this.currentUserName,
-    required this.currentUserEmail,
+    required this.currentUserContact,
   });
 
   @override
@@ -228,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.more_vert, color: Colors.black87),
             itemBuilder: (context) => [
               PopupMenuItem(value: 'profile', child: Text('Name: ${widget.currentUserName}')),
-              PopupMenuItem(value: 'email', child: Text(widget.currentUserEmail)),
+              PopupMenuItem(value: 'contact', child: Text(widget.currentUserContact)),
               const PopupMenuItem(value: 'settings', child: Text('Settings')),
             ],
           ),
