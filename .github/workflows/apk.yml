@@ -9,7 +9,7 @@ jobs:
       - run: |
           cp android/app/google-services.json /tmp/google-services.json
           rm -rf android
-          flutter create . --platforms=android
+          flutter create --org com.example --project-name vexa --platforms=android .
           cp /tmp/google-services.json android/app/google-services.json
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts || true
           sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle || true
