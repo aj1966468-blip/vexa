@@ -11,14 +11,6 @@ jobs:
           rm -rf android
           flutter create --org com.example --project-name vexa --platforms=android .
           cp /tmp/google-services.json android/app/google-services.json
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts || true
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle || true
-          if ! grep -q "google-services" android/settings.gradle.kts 2>/dev/null; then
-            sed -i 's/id("com.android.application") version ".*" apply false/&\n    id("com.google.gms.google-services") version "4.4.2" apply false/' android/settings.gradle.kts || true
-          fi
-          if ! grep -q "google-services" android/app/build.gradle.kts 2>/dev/null; then
-            sed -i 's/id("com.android.application")/&\n    id("com.google.gms.google-services")/' android/app/build.gradle.kts || true
-          fi
       - run: flutter pub get
       - run: dart run flutter_launcher_icons
       - run: flutter build apk --release
