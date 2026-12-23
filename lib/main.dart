@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
   runApp(const VexaApp());
 }
 
@@ -33,7 +37,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
-  final TextEditingController _passwordController = TextEditingController();
+  bool _isLoading = false;
 
   @override
   void initState() {
@@ -41,50 +45,34 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     _tabController = TabController(length: 2, vsync: this);
   }
 
-  void _loginWithPhone() {
-    if (_phoneController.text.trim().isNotEmpty) {
-      String userName = _nameController.text.trim().isNotEmpty
-          ? _nameController.text.trim()
-          : _phoneController.text.trim();
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => HomeScreen(
-            currentUserName: userName,
-            currentUserContact: _phoneController.text.trim(),
-          ),
-        ),
+  Future<void> _registerAndEnter(String contact) async {
+    String name = _nameController.text.trim();
+    if (name.isEmpty || contact.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter your Name and Phone/Gmail')),
       );
+      return;
     }
-  }
 
-  void _loginWithEmail() {
-    if (_emailController.text.trim().isNotEmpty &&
-        _passwordController.text.trim().isNotEmpty) {
-      String userName = _nameController.text.trim().isNotEmpty
-          ? _nameController.text.trim()
-          : _emailController.text.split('@')[0];
+    setState(() => _isLoading = true);
+    String userId = contact.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => HomeScreen(
-            currentUserName: userName,
-            currentUserContact: _emailController.text.trim(),
-          ),
-        ),
-      );
-    }
-  }
+    await FirebaseFirestore.instance.collection('users').doc(userId).set({
+      'id': userId,
+      'name': name,
+      'contact': contact,
+      'mood': '☕ Available',
+      'lastSeen': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
 
-  void _loginWithGoogle() {
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (context) => const HomeScreen(
-          currentUserName: 'Google User',
-          currentUserContact: 'user@gmail.com',
+        builder: (context) => HomeScreen(
+          currentUserId: userId,
+          currentUserName: name,
+          currentUserContact: contact,
         ),
       ),
     );
@@ -99,35 +87,35 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           padding: const EdgeInsets.all(24.0),
           child: Column(
             children: [
-              const SizedBox(height: 16),
-              const Icon(Icons.chat_bubble_rounded, size: 70, color: Color(0xFF00897B)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 20),
+              Image.asset('assets/logo.png', height: 90),
+              const SizedBox(height: 12),
               const Text(
                 'Welcome to VEXA',
                 style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Color(0xFF00897B)),
               ),
-              const Text('By AFG Soft', style: TextStyle(fontSize: 13, color: Colors.grey)),
+              const Text('Connect The World • AFG Soft', style: TextStyle(fontSize: 13, color: Colors.grey)),
               const SizedBox(height: 24),
               TextField(
                 controller: _nameController,
                 decoration: InputDecoration(
-                  labelText: 'Full Name',
+                  labelText: 'Full Name (e.g. Ahmad)',
                   prefixIcon: const Icon(Icons.person),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                 ),
               ),
               const SizedBox(height: 18),
               Container(
                 decoration: BoxDecoration(
                   color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: TabBar(
                   controller: _tabController,
                   indicatorSize: TabBarIndicatorSize.tab,
                   indicator: BoxDecoration(
                     color: const Color(0xFF00897B),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   labelColor: Colors.white,
                   unselectedLabelColor: Colors.black87,
@@ -139,99 +127,67 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               ),
               const SizedBox(height: 18),
               SizedBox(
-                height: 240,
+                height: 170,
                 child: TabBarView(
                   controller: _tabController,
                   children: [
-                    // Tab 1: Phone Login
                     Column(
                       children: [
                         TextField(
                           controller: _phoneController,
                           keyboardType: TextInputType.phone,
                           decoration: InputDecoration(
-                            labelText: 'Phone Number (e.g. +93700000000)',
+                            labelText: 'Phone Number (+93700000000)',
                             prefixIcon: const Icon(Icons.phone_android),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 16),
                         SizedBox(
                           width: double.infinity,
-                          height: 48,
+                          height: 50,
                           child: ElevatedButton(
-                            onPressed: _loginWithPhone,
+                            onPressed: _isLoading ? null : () => _registerAndEnter(_phoneController.text.trim()),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF00897B),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                             ),
-                            child: const Text(
-                              'Continue with Phone',
-                              style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold),
-                            ),
+                            child: _isLoading
+                                ? const CircularProgressIndicator(color: Colors.white)
+                                : const Text('Continue with Phone', style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold)),
                           ),
                         ),
                       ],
                     ),
-                    // Tab 2: Gmail Login
                     Column(
                       children: [
                         TextField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
                           decoration: InputDecoration(
-                            labelText: 'Gmail Address',
+                            labelText: 'Gmail Address (user@gmail.com)',
                             prefixIcon: const Icon(Icons.email),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _passwordController,
-                          obscureText: true,
-                          decoration: InputDecoration(
-                            labelText: 'Password',
-                            prefixIcon: const Icon(Icons.lock),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                           ),
                         ),
                         const SizedBox(height: 16),
                         SizedBox(
                           width: double.infinity,
-                          height: 48,
+                          height: 50,
                           child: ElevatedButton(
-                            onPressed: _loginWithEmail,
+                            onPressed: _isLoading ? null : () => _registerAndEnter(_emailController.text.trim()),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF00897B),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                             ),
-                            child: const Text(
-                              'Login with Gmail',
-                              style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold),
-                            ),
+                            child: _isLoading
+                                ? const CircularProgressIndicator(color: Colors.white)
+                                : const Text('Continue with Gmail', style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold)),
                           ),
                         ),
                       ],
                     ),
                   ],
-                ),
-              ),
-              const Text('OR', style: TextStyle(color: Colors.grey)),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: OutlinedButton.icon(
-                  onPressed: _loginWithGoogle,
-                  icon: const Icon(Icons.g_mobiledata, size: 32, color: Colors.red),
-                  label: const Text(
-                    'Continue with Google',
-                    style: TextStyle(fontSize: 15, color: Colors.black87, fontWeight: FontWeight.bold),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    side: const BorderSide(color: Colors.grey),
-                  ),
                 ),
               ),
             ],
@@ -243,11 +199,13 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 }
 
 class HomeScreen extends StatefulWidget {
+  final String currentUserId;
   final String currentUserName;
   final String currentUserContact;
 
   const HomeScreen({
     super.key,
+    required this.currentUserId,
     required this.currentUserName,
     required this.currentUserContact,
   });
@@ -258,42 +216,119 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
+  String _myMood = '☕ Available';
 
-  final List<Map<String, String>> friends = [
-    {'name': 'Ahmad Khan', 'msg': 'Hello brother! How are you?', 'time': '10:30 AM'},
-    {'name': 'Bilal Ahmadzai', 'msg': 'VEXA looks very clean and fast!', 'time': '09:15 AM'},
-    {'name': 'Kabul Jan', 'msg': 'Let us talk in the evening.', 'time': 'Yesterday'},
-    {'name': 'Zalmai', 'msg': 'How is the app development going?', 'time': 'Yesterday'},
+  final List<String> _moods = [
+    '☕ Available',
+    '💼 Busy',
+    '✈️ Traveling',
+    '🌙 Sleeping',
+    '📚 Studying',
   ];
+
+  void _updateMood(String newMood) async {
+    setState(() => _myMood = newMood);
+    await FirebaseFirestore.instance.collection('users').doc(widget.currentUserId).update({
+      'mood': newMood,
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final List<Widget> pages = [
-      ListView.builder(
-        itemCount: friends.length,
-        itemBuilder: (context, index) {
-          final friend = friends[index];
-          return ListTile(
-            leading: CircleAvatar(
-              backgroundColor: const Color(0xFF00897B),
-              child: Text(
-                friend['name']![0],
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-              ),
+      Column(
+        children: [
+          Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            color: const Color(0xFFE0F2F1),
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: _moods.length,
+              itemBuilder: (context, idx) {
+                final mood = _moods[idx];
+                final isSelected = _myMood == mood;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                  child: ChoiceChip(
+                    label: Text(mood, style: TextStyle(fontSize: 12, color: isSelected ? Colors.white : Colors.black87)),
+                    selected: isSelected,
+                    selectedColor: const Color(0xFF00897B),
+                    onSelected: (_) => _updateMood(mood),
+                  ),
+                );
+              },
             ),
-            title: Text(friend['name']!, style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(friend['msg']!),
-            trailing: Text(friend['time']!, style: const TextStyle(color: Colors.grey, fontSize: 12)),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => ChatScreen(userName: friend['name']!),
-                ),
-              );
-            },
-          );
-        },
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance.collection('users').snapshots(),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final users = snapshot.data!.docs.where((doc) => doc.id != widget.currentUserId).toList();
+                if (users.isEmpty) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24.0),
+                      child: Text(
+                        'No friends online yet!\nInstall VEXA on your friend\'s phone and log in to start real-time chatting.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 16, color: Colors.grey),
+                      ),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  itemCount: users.length,
+                  itemBuilder: (context, index) {
+                    final data = users[index].data() as Map<String, dynamic>;
+                    final friendId = users[index].id;
+                    final friendName = data['name'] ?? 'VEXA User';
+                    final friendMood = data['mood'] ?? '☕ Available';
+                    return ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: const Color(0xFF00897B),
+                        child: Text(friendName[0].toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                      ),
+                      title: Row(
+                        children: [
+                          Text(friendName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2F1),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(friendMood, style: const TextStyle(fontSize: 11, color: Color(0xFF00695C))),
+                          ),
+                        ],
+                      ),
+                      subtitle: Text(data['contact'] ?? ''),
+                      trailing: const Icon(Icons.chat_bubble_outline, color: Color(0xFF00897B)),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => ChatScreen(
+                              currentUserId: widget.currentUserId,
+                              currentUserName: widget.currentUserName,
+                              friendId: friendId,
+                              friendName: friendName,
+                              friendMood: friendMood,
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
       const Center(child: Text('Updates & Status will appear here', style: TextStyle(fontSize: 16, color: Colors.grey))),
       const Center(child: Text('Communities will appear here', style: TextStyle(fontSize: 16, color: Colors.grey))),
@@ -310,58 +345,30 @@ class _HomeScreenState extends State<HomeScreen> {
           style: TextStyle(color: Color(0xFF00897B), fontWeight: FontWeight.bold, fontSize: 24),
         ),
         actions: [
-          IconButton(icon: const Icon(Icons.camera_alt_outlined, color: Colors.black87), onPressed: () {}),
-          IconButton(icon: const Icon(Icons.search, color: Colors.black87), onPressed: () {}),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert, color: Colors.black87),
             itemBuilder: (context) => [
               PopupMenuItem(value: 'profile', child: Text('Name: ${widget.currentUserName}')),
               PopupMenuItem(value: 'contact', child: Text(widget.currentUserContact)),
-              const PopupMenuItem(value: 'settings', child: Text('Settings')),
             ],
           ),
         ],
       ),
       body: pages[_selectedIndex],
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {},
-        backgroundColor: const Color(0xFF00897B),
-        child: const Icon(Icons.chat, color: Colors.white),
-      ),
       bottomNavigationBar: NavigationBar(
         backgroundColor: Colors.white,
         indicatorColor: const Color(0xFFD0F0D6),
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (int index) {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
+        onDestinationSelected: (int index) => setState(() => _selectedIndex = index),
         destinations: const [
           NavigationDestination(
-            icon: Badge(
-              backgroundColor: Color(0xFF1B8A3D),
-              label: Text('2', style: TextStyle(color: Colors.white)),
-              child: Icon(Icons.chat_outlined),
-            ),
-            selectedIcon: Badge(
-              backgroundColor: Color(0xFF1B8A3D),
-              label: Text('2', style: TextStyle(color: Colors.white)),
-              child: Icon(Icons.chat, color: Color(0xFF145A28)),
-            ),
+            icon: Icon(Icons.chat_outlined),
+            selectedIcon: Icon(Icons.chat, color: Color(0xFF145A28)),
             label: 'Chats',
           ),
           NavigationDestination(
-            icon: Badge(
-              backgroundColor: Color(0xFF1B8A3D),
-              smallSize: 10,
-              child: Icon(Icons.track_changes_outlined),
-            ),
-            selectedIcon: Badge(
-              backgroundColor: Color(0xFF1B8A3D),
-              smallSize: 10,
-              child: Icon(Icons.track_changes, color: Color(0xFF145A28)),
-            ),
+            icon: Icon(Icons.track_changes_outlined),
+            selectedIcon: Icon(Icons.track_changes, color: Color(0xFF145A28)),
             label: 'Updates',
           ),
           NavigationDestination(
@@ -381,8 +388,20 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class ChatScreen extends StatefulWidget {
-  final String userName;
-  const ChatScreen({super.key, required this.userName});
+  final String currentUserId;
+  final String currentUserName;
+  final String friendId;
+  final String friendName;
+  final String friendMood;
+
+  const ChatScreen({
+    super.key,
+    required this.currentUserId,
+    required this.currentUserName,
+    required this.friendId,
+    required this.friendName,
+    required this.friendMood,
+  });
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -390,43 +409,78 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _controller = TextEditingController();
-  final List<String> _messages = ['Welcome to VEXA!'];
 
-  void _sendMessage() {
-    if (_controller.text.trim().isNotEmpty) {
-      setState(() {
-        _messages.add(_controller.text.trim());
-        _controller.clear();
-      });
-    }
+  String get _chatRoomId {
+    List<String> ids = [widget.currentUserId, widget.friendId];
+    ids.sort();
+    return ids.join('_');
+  }
+
+  void _sendMessage() async {
+    String text = _controller.text.trim();
+    if (text.isEmpty) return;
+    _controller.clear();
+
+    await FirebaseFirestore.instance
+        .collection('chats')
+        .doc(_chatRoomId)
+        .collection('messages')
+        .add({
+      'senderId': widget.currentUserId,
+      'senderName': widget.currentUserName,
+      'text': text,
+      'timestamp': FieldValue.serverTimestamp(),
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.userName, style: const TextStyle(color: Colors.white)),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.friendName, style: const TextStyle(color: Colors.white, fontSize: 18)),
+            Text(widget.friendMood, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
         backgroundColor: const Color(0xFF00897B),
         iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Column(
         children: [
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: _messages.length,
-              itemBuilder: (context, index) {
-                return Align(
-                  alignment: Alignment.centerRight,
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDCF8C6),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(_messages[index], style: const TextStyle(fontSize: 16)),
-                  ),
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('chats')
+                  .doc(_chatRoomId)
+                  .collection('messages')
+                  .orderBy('timestamp', descending: false)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final docs = snapshot.data!.docs;
+                return ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: docs.length,
+                  itemBuilder: (context, index) {
+                    final msg = docs[index].data() as Map<String, dynamic>;
+                    final isMe = msg['senderId'] == widget.currentUserId;
+                    return Align(
+                      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: isMe ? const Color(0xFFDCF8C6) : Colors.grey.shade200,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(msg['text'] ?? '', style: const TextStyle(fontSize: 16)),
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -439,7 +493,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: TextField(
                     controller: _controller,
                     decoration: InputDecoration(
-                      hintText: 'Type a message...',
+                      hintText: 'Write a real-time message...',
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(25)),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                     ),
