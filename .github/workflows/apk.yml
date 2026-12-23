@@ -11,6 +11,7 @@ jobs:
           rm -rf android
           flutter create --org com.example --project-name vexa --platforms=android .
           cp /tmp/google-services.json android/app/google-services.json
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts
       - run: flutter pub get
       - run: dart run flutter_launcher_icons
       - run: flutter build apk --release
