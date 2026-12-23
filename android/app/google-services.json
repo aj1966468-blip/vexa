@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "954611273988",
+    "project_id": "vexa-90a6f",
+    "storage_bucket": "vexa-90a6f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:954611273988:android:3d718a45628d22c75ac051",
+        "android_client_info": {
+          "package_name": "com.example.vexa"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC3N1DrkmoU3ZytK195J4wcYH63qDcCo90"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
