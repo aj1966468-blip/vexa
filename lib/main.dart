@@ -10,19 +10,53 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  final prefs = await SharedPreferences.getInstance();
-  final savedId = prefs.getString('userId');
-  final savedName = prefs.getString('userName');
-  final savedContact = prefs.getString('userContact');
+  runApp(const VexaBootApp());
+}
 
-  runApp(VexaApp(
-    savedId: savedId,
-    savedName: savedName,
-    savedContact: savedContact,
-  ));
+class VexaBootApp extends StatelessWidget {
+  const VexaBootApp({super.key});
+
+  Future<Map<String, String?>> _initApp() async {
+    try {
+      await Firebase.initializeApp();
+    } catch (e) {
+      debugPrint('Firebase init error: $e');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    return {
+      'userId': prefs.getString('userId'),
+      'userName': prefs.getString('userName'),
+      'userContact': prefs.getString('userContact'),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Map<String, String?>>(
+      future: _initApp(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const MaterialApp(
+            debugShowCheckedModeBanner: false,
+            home: Scaffold(
+              backgroundColor: Color(0xFF00695C),
+              body: Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            ),
+          );
+        }
+        final data = snapshot.data ?? {};
+        return VexaApp(
+          savedId: data['userId'],
+          savedName: data['userName'],
+          savedContact: data['userContact'],
+        );
+      },
+    );
+  }
 }
 
 class VexaApp extends StatelessWidget {
@@ -85,13 +119,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     setState(() => _isLoading = true);
     String userId = contact.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
 
-    await FirebaseFirestore.instance.collection('users').doc(userId).set({
-      'id': userId,
-      'name': name,
-      'contact': contact,
-      'mood': '☕ Available',
-      'lastSeen': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(userId).set({
+        'id': userId,
+        'name': name,
+        'contact': contact,
+        'mood': '☕ Available',
+        'lastSeen': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('Firestore write error: $e');
+    }
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('userId', userId);
