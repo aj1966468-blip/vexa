@@ -11,6 +11,12 @@ dependencies:
     sdk: flutter
   firebase_core: ^3.8.1
   cloud_firestore: ^5.6.0
+  shared_preferences: ^2.3.3
+  image_picker: ^1.1.2
+  record: ^5.2.0
+  audioplayers: ^6.1.0
+  path_provider: ^2.1.5
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
