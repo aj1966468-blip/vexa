@@ -1,4 +1,4 @@
- name: vexa
+name: vexa
 description: "VEXA - Connect The World"
 publish_to: 'none'
 version: 0.1.0+1
