@@ -6,6 +6,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:path_provider/path_provider.dart';
 
 final ValueNotifier<bool> darkModeNotifier = ValueNotifier<bool>(false);
 
@@ -127,12 +130,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tab = 0;
-  String _filter = 'All';
-  String _search = '';
-  bool _showArchived = false;
+  String _filter = 'All', _search = '';
+  bool _showArchived = false, _callOpen = false;
   List<String> _saved = [], _favs = [], _arch = [];
   StreamSubscription? _callSub;
-  bool _callOpen = false;
 
   @override
   void initState() {
@@ -173,7 +174,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (snap.docs.isNotEmpty && !_callOpen && mounted) {
         final d = snap.docs.first;
         _callOpen = true;
-        Navigator.push(context, MaterialPageRoute(builder: (_) => InAppCallScreen(callId: d.id, peerName: d['callerName'] ?? 'VEXA User', isVideo: d['isVideo'] ?? false, isCaller: false))).then((_) => _callOpen = false);
+        Navigator.push(context, MaterialPageRoute(builder: (_) => InAppCallScreen(
+          callId: d.id, myId: widget.currentUserId, peerName: d['callerName'] ?? 'VEXA User', isVideo: d['isVideo'] ?? false, isCaller: false,
+        ))).then((_) => _callOpen = false);
       }
     });
   }
@@ -271,7 +274,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         Icon? tick;
                         if (mSnap.hasData && mSnap.data!.docs.isNotEmpty) {
                           final lm = mSnap.data!.docs.first.data() as Map<String, dynamic>;
-                          sub = lm['deleted'] == true ? '🚫 Message deleted' : (lm['text'] ?? 'Photo');
+                          sub = lm['deleted'] == true ? '🚫 Message deleted' : (lm['text'] ?? 'Media');
                           if (lm['senderId'] == widget.currentUserId && lm['deleted'] != true) {
                             final st = lm['status'] ?? (online ? 'delivered' : 'sent');
                             tick = Icon(st == 'sent' ? Icons.done : Icons.done_all, size: 17, color: st == 'read' ? const Color(0xFF00A884) : Colors.grey);
@@ -414,7 +417,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final doc = FirebaseFirestore.instance.collection('calls').doc();
     await doc.set({'callerId': widget.currentUserId, 'callerName': widget.currentUserName, 'receiverId': widget.friendId, 'isVideo': video, 'status': 'ringing'});
     if (!mounted) return;
-    Navigator.push(context, MaterialPageRoute(builder: (_) => InAppCallScreen(callId: doc.id, peerName: widget.friendName, isVideo: video, isCaller: true)));
+    Navigator.push(context, MaterialPageRoute(builder: (_) => InAppCallScreen(callId: doc.id, myId: widget.currentUserId, peerName: widget.friendName, isVideo: video, isCaller: true)));
   }
 
   @override
@@ -490,17 +493,21 @@ class _ChatScreenState extends State<ChatScreen> {
 }
 
 class InAppCallScreen extends StatefulWidget {
-  final String callId, peerName;
+  final String callId, myId, peerName;
   final bool isVideo, isCaller;
-  const InAppCallScreen({super.key, required this.callId, required this.peerName, required this.isVideo, required this.isCaller});
+  const InAppCallScreen({super.key, required this.callId, required this.myId, required this.peerName, required this.isVideo, required this.isCaller});
   @override
   State<InAppCallScreen> createState() => _InAppCallScreenState();
 }
 
 class _InAppCallScreenState extends State<InAppCallScreen> {
   String _status = 'Ringing...';
-  bool _accepted = false;
-  StreamSubscription? _sub;
+  bool _accepted = false, _muted = false, _speaker = true;
+  int _sec = 0;
+  Timer? _timer, _audioLoop;
+  StreamSubscription? _sub, _chunkSub;
+  final AudioRecorder _rec = AudioRecorder();
+  final AudioPlayer _player = AudioPlayer();
 
   @override
   void initState() {
@@ -509,13 +516,82 @@ class _InAppCallScreenState extends State<InAppCallScreen> {
     _sub = FirebaseFirestore.instance.collection('calls').doc(widget.callId).snapshots().listen((s) {
       final d = s.data();
       if (d == null) return;
-      if (d['status'] == 'accepted') setState(() { _accepted = true; _status = 'Connected (VEXA Internet)'; });
-      if (d['status'] == 'ended' && mounted) Navigator.pop(context);
+      if (d['status'] == 'accepted' && _timer == null) {
+        setState(() { _accepted = true; _status = '00:00'; });
+        _startLiveAudio();
+      }
+      if (d['status'] == 'ended') _hangup(updateDb: false);
     });
   }
 
+  void _startLiveAudio() {
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        _sec++;
+        _status = '${(_sec ~/ 60).toString().padLeft(2, '0')}:${(_sec % 60).toString().padLeft(2, '0')}';
+      });
+    });
+
+    _chunkSub = FirebaseFirestore.instance.collection('calls').doc(widget.callId).collection('audio').orderBy('ts').snapshots().listen((snap) async {
+      for (var c in snap.docChanges) {
+        if (c.type == DocumentChangeType.added) {
+          final m = c.doc.data()!;
+          if (m['from'] != widget.myId && m['b64'] != null) {
+            final dir = await getTemporaryDirectory();
+            final f = File('${dir.path}/in_${c.doc.id}.m4a');
+            await f.writeAsBytes(base64Decode(m['b64']));
+            await _player.play(DeviceFileSource(f.path));
+          }
+        }
+      }
+    });
+
+    _recordChunk();
+    _audioLoop = Timer.periodic(const Duration(seconds: 3), (_) => _recordChunk());
+  }
+
+  Future<void> _recordChunk() async {
+    if (!mounted || _muted) return;
+    try {
+      if (await _rec.isRecording()) {
+        final path = await _rec.stop();
+        if (path != null) {
+          final b64 = base64Encode(await File(path).readAsBytes());
+          await FirebaseFirestore.instance.collection('calls').doc(widget.callId).collection('audio').add({
+            'from': widget.myId, 'b64': b64, 'ts': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+      if (await _rec.hasPermission() && mounted && !_muted) {
+        final dir = await getTemporaryDirectory();
+        await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 24000, noiseSuppress: true), path: '${dir.path}/out_${DateTime.now().millisecondsSinceEpoch}.m4a');
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _hangup({bool updateDb = true}) async {
+    if (updateDb) {
+      try { await FirebaseFirestore.instance.collection('calls').doc(widget.callId).update({'status': 'ended'}); } catch (_) {}
+    }
+    _timer?.cancel();
+    _audioLoop?.cancel();
+    _sub?.cancel();
+    _chunkSub?.cancel();
+    try { await _rec.stop(); } catch (_) {}
+    if (mounted) Navigator.pop(context);
+  }
+
   @override
-  void dispose() { _sub?.cancel(); super.dispose(); }
+  void dispose() {
+    _timer?.cancel();
+    _audioLoop?.cancel();
+    _sub?.cancel();
+    _chunkSub?.cancel();
+    _rec.dispose();
+    _player.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -526,28 +602,48 @@ class _InAppCallScreenState extends State<InAppCallScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             Column(children: [
-              CircleAvatar(radius: 45, child: Text(widget.peerName[0].toUpperCase(), style: const TextStyle(fontSize: 36))),
+              CircleAvatar(radius: 45, backgroundColor: Colors.white24, child: Text(widget.peerName[0].toUpperCase(), style: const TextStyle(fontSize: 36, color: Colors.white))),
               const SizedBox(height: 12),
               Text(widget.peerName, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-              Text(_status, style: const TextStyle(color: Colors.white70)),
+              const SizedBox(height: 6),
+              Text(_status, style: const TextStyle(color: Colors.white70, fontSize: 16)),
             ]),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 if (!_accepted && !widget.isCaller)
                   FloatingActionButton(
-                    backgroundColor: Colors.green,
+                    backgroundColor: const Color(0xFF25D366),
                     onPressed: () => FirebaseFirestore.instance.collection('calls').doc(widget.callId).update({'status': 'accepted'}),
                     child: const Icon(Icons.call, color: Colors.white),
+                  )
+                else ...[
+                  CircleAvatar(
+                    radius: 26,
+                    backgroundColor: _muted ? Colors.white : Colors.white24,
+                    child: IconButton(
+                      icon: Icon(_muted ? Icons.mic_off : Icons.mic, color: _muted ? Colors.black : Colors.white),
+                      onPressed: () => setState(() => _muted = !_muted),
+                    ),
                   ),
+                ],
                 FloatingActionButton(
                   backgroundColor: Colors.red,
-                  onPressed: () async {
-                    await FirebaseFirestore.instance.collection('calls').doc(widget.callId).update({'status': 'ended'});
-                    if (mounted) Navigator.pop(context);
-                  },
+                  onPressed: () => _hangup(updateDb: true),
                   child: const Icon(Icons.call_end, color: Colors.white),
                 ),
+                if (_accepted || widget.isCaller)
+                  CircleAvatar(
+                    radius: 26,
+                    backgroundColor: _speaker ? Colors.white : Colors.white24,
+                    child: IconButton(
+                      icon: Icon(_speaker ? Icons.volume_up : Icons.volume_off, color: _speaker ? Colors.black : Colors.white),
+                      onPressed: () async {
+                        setState(() => _speaker = !_speaker);
+                        await _player.setVolume(_speaker ? 1.0 : 0.3);
+                      },
+                    ),
+                  ),
               ],
             ),
           ],
