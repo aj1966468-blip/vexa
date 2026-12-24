@@ -6,11 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:agora_rtc_engine/agora_rtc_engine.dart';
-import 'package:permission_handler/permission_handler.dart';
-import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 
-const String agoraAppId = '669e142954e44b03951827415624d513';
 final ValueNotifier<bool> darkModeNotifier = ValueNotifier<bool>(false);
 
 void main() {
@@ -132,9 +128,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tab = 0;
   String _filter = 'All', _search = '';
-  bool _showArchived = false, _callOpen = false;
+  bool _showArchived = false;
   List<String> _saved = [], _favs = [], _arch = [];
-  StreamSubscription? _callSub;
 
   @override
   void initState() {
@@ -142,7 +137,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _setOnline(true);
     _loadLists();
-    _listenCalls();
   }
 
   @override
@@ -170,22 +164,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _listenCalls() {
-    _callSub = FirebaseFirestore.instance.collection('calls').where('receiverId', isEqualTo: widget.currentUserId).where('status', isEqualTo: 'ringing').snapshots().listen((snap) {
-      if (snap.docs.isNotEmpty && !_callOpen && mounted) {
-        final d = snap.docs.first;
-        _callOpen = true;
-        Navigator.push(context, MaterialPageRoute(builder: (_) => AgoraCallScreen(
-          callId: d.id, peerName: d['callerName'] ?? 'VEXA User', isVideo: d['isVideo'] ?? false, isCaller: false, peerOnline: true,
-        ))).then((_) => _callOpen = false);
-      }
-    });
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _callSub?.cancel();
     _setOnline(false);
     super.dispose();
   }
@@ -275,7 +256,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         Icon? tick;
                         if (mSnap.hasData && mSnap.data!.docs.isNotEmpty) {
                           final lm = mSnap.data!.docs.first.data() as Map<String, dynamic>;
-                          sub = lm['deleted'] == true ? '🚫 Message deleted' : (lm['text'] ?? 'Photo');
+                          sub = lm['deleted'] == true ? '🚫 Message deleted' : (lm['type'] == 'sticker' ? '💟 Sticker' : (lm['text'] ?? 'Photo'));
                           if (lm['senderId'] == widget.currentUserId && lm['deleted'] != true) {
                             final st = lm['status'] ?? (online ? 'delivered' : 'sent');
                             tick = Icon(st == 'sent' ? Icons.done : Icons.done_all, size: 17, color: st == 'read' ? const Color(0xFF00A884) : Colors.grey);
@@ -313,9 +294,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final pages = [
       chatsPage,
-      const Center(child: Text('Updates & 24h Stories')),
+      StoriesTab(userId: widget.currentUserId, userName: widget.currentUserName),
       const Center(child: Text('Communities & Groups')),
-      const Center(child: Text('VEXA Real-Time Calls')),
+      const Center(child: Text('Recent Calls')),
     ];
 
     return Scaffold(
@@ -394,14 +375,17 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _ctrl = TextEditingController();
+  bool _showStickers = false;
+  final _stickers = ['❤️', '😂', '👍', '🌹', '🔥', '🤲', '🇦🇫', '🕌', '🎉', '😎', '🤝', '💯'];
+
   String get _room => ([widget.currentUserId, widget.friendId]..sort()).join('_');
 
-  void _send() async {
-    final t = _ctrl.text.trim();
+  void _send({String type = 'text', String? val}) async {
+    final t = val ?? _ctrl.text.trim();
     if (t.isEmpty) return;
-    _ctrl.clear();
+    if (type == 'text') _ctrl.clear();
     await FirebaseFirestore.instance.collection('chats').doc(_room).collection('messages').add({
-      'type': 'text', 'senderId': widget.currentUserId, 'text': t, 'status': widget.isOnline ? 'delivered' : 'sent', 'timestamp': FieldValue.serverTimestamp(),
+      'type': type, 'senderId': widget.currentUserId, 'text': t, 'status': widget.isOnline ? 'delivered' : 'sent', 'timestamp': FieldValue.serverTimestamp(),
     });
   }
 
@@ -414,15 +398,6 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  Future<void> _startCall(bool video) async {
-    final doc = FirebaseFirestore.instance.collection('calls').doc();
-    await doc.set({'callerId': widget.currentUserId, 'callerName': widget.currentUserName, 'receiverId': widget.friendId, 'isVideo': video, 'status': 'ringing'});
-    if (!mounted) return;
-    Navigator.push(context, MaterialPageRoute(builder: (_) => AgoraCallScreen(
-      callId: doc.id, peerName: widget.friendName, isVideo: video, isCaller: true, peerOnline: widget.isOnline,
-    )));
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -430,11 +405,13 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF00695C),
         iconTheme: const IconThemeData(color: Colors.white),
-        title: Text(widget.friendName, style: const TextStyle(color: Colors.white)),
-        actions: [
-          IconButton(icon: const Icon(Icons.videocam, color: Colors.white), onPressed: () => _startCall(true)),
-          IconButton(icon: const Icon(Icons.call, color: Colors.white), onPressed: () => _startCall(false)),
-        ],
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.friendName, style: const TextStyle(color: Colors.white, fontSize: 17)),
+            Text(widget.isOnline ? 'Online' : 'Offline', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
       ),
       body: Column(
         children: [
@@ -453,19 +430,22 @@ class _ChatScreenState extends State<ChatScreen> {
                   itemCount: docs.length,
                   itemBuilder: (_, i) {
                     final d = docs[i], m = d.data() as Map<String, dynamic>;
-                    final me = m['senderId'] == widget.currentUserId, del = m['deleted'] == true;
+                    final me = m['senderId'] == widget.currentUserId, del = m['deleted'] == true, isSticker = m['type'] == 'sticker';
                     return GestureDetector(
                       onLongPress: me ? () => d.reference.update({'deleted': true, 'text': '🚫 This message was deleted'}) : null,
                       child: Align(
                         alignment: me ? Alignment.centerRight : Alignment.centerLeft,
                         child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 4), padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(color: me ? const Color(0xFFDCF8C6) : Colors.white, borderRadius: BorderRadius.circular(14)),
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(color: (isSticker && !del) ? Colors.transparent : (me ? const Color(0xFFDCF8C6) : Colors.white), borderRadius: BorderRadius.circular(14)),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               if (!del && m['type'] == 'image' && m['imageData'] != null)
                                 Image.memory(base64Decode(m['imageData']), width: 200)
+                              else if (!del && isSticker)
+                                Text(m['text'] ?? '❤️', style: const TextStyle(fontSize: 48))
                               else
                                 Text(del ? '🚫 This message was deleted' : (m['text'] ?? ''), style: TextStyle(color: del ? Colors.grey : Colors.black87, fontSize: 16)),
                               if (me && !del) Icon(m['status'] == 'sent' ? Icons.done : Icons.done_all, size: 15, color: m['status'] == 'read' ? const Color(0xFF00A884) : Colors.grey),
@@ -480,164 +460,76 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           Container(
-            color: Colors.white, padding: const EdgeInsets.all(8),
+            color: Colors.white, padding: const EdgeInsets.all(6),
             child: Row(
               children: [
+                IconButton(icon: Icon(_showStickers ? Icons.keyboard : Icons.emoji_emotions_outlined, color: const Color(0xFF00796B)), onPressed: () => setState(() => _showStickers = !_showStickers)),
                 IconButton(icon: const Icon(Icons.photo, color: Color(0xFF00796B)), onPressed: _sendPhoto),
                 Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'Message...', border: InputBorder.none))),
-                IconButton(icon: const Icon(Icons.send, color: Color(0xFF00796B)), onPressed: _send),
+                IconButton(icon: const Icon(Icons.send, color: Color(0xFF00796B)), onPressed: () => _send()),
               ],
             ),
           ),
+          if (_showStickers)
+            Container(
+              height: 160, color: Colors.white,
+              child: GridView.count(
+                crossAxisCount: 4,
+                children: _stickers.map((s) => InkWell(onTap: () => _send(type: 'sticker', val: s), child: Center(child: Text(s, style: const TextStyle(fontSize: 32))))).toList(),
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class AgoraCallScreen extends StatefulWidget {
-  final String callId, peerName;
-  final bool isVideo, isCaller, peerOnline;
-  const AgoraCallScreen({super.key, required this.callId, required this.peerName, required this.isVideo, required this.isCaller, required this.peerOnline});
-  @override
-  State<AgoraCallScreen> createState() => _AgoraCallScreenState();
-}
+class StoriesTab extends StatelessWidget {
+  final String userId, userName;
+  const StoriesTab({super.key, required this.userId, required this.userName});
 
-class _AgoraCallScreenState extends State<AgoraCallScreen> {
-  late RtcEngine _engine;
-  int? _remoteUid;
-  bool _localJoined = false, _accepted = false, _muted = false, _speaker = true;
-  String _status = 'Calling...';
-  int _sec = 0;
-  Timer? _timer;
-  StreamSubscription? _sub;
-
-  @override
-  void initState() {
-    super.initState();
-    _accepted = widget.isCaller;
-    _status = widget.isCaller ? (widget.peerOnline ? 'Ringing...' : 'Calling (Offline)...') : (widget.isVideo ? 'Incoming Video Call...' : 'Incoming Voice Call...');
-    if (!widget.isCaller) {
-      FlutterRingtonePlayer().playRingtone();
-    }
-    _initAgora();
-    _sub = FirebaseFirestore.instance.collection('calls').doc(widget.callId).snapshots().listen((s) {
-      final d = s.data();
-      if (d == null) return;
-      if (d['status'] == 'accepted' && _timer == null) {
-        FlutterRingtonePlayer().stop();
-        setState(() { _accepted = true; _status = '00:00'; });
-        _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-          if (!mounted) return;
-          setState(() {
-            _sec++;
-            _status = '${(_sec ~/ 60).toString().padLeft(2, '0')}:${(_sec % 60).toString().padLeft(2, '0')}';
-          });
-        });
-      }
-      if (d['status'] == 'ended') _hangup(updateDb: false);
+  Future<void> _addPhotoStory(BuildContext context) async {
+    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 40, maxWidth: 700);
+    if (img == null) return;
+    final b64 = base64Encode(await File(img.path).readAsBytes());
+    await FirebaseFirestore.instance.collection('stories').add({
+      'userName': userName, 'type': 'image', 'imageData': b64, 'createdAt': FieldValue.serverTimestamp(),
     });
-  }
-
-  Future<void> _initAgora() async {
-    await [Permission.microphone, if (widget.isVideo) Permission.camera].request();
-    _engine = createAgoraRtcEngine();
-    await _engine.initialize(const RtcEngineContext(appId: agoraAppId, channelProfile: ChannelProfileType.channelProfileCommunication));
-    _engine.registerEventHandler(RtcEngineEventHandler(
-      onJoinChannelSuccess: (_, __) => setState(() => _localJoined = true),
-      onUserJoined: (_, uid, __) => setState(() => _remoteUid = uid),
-      onUserOffline: (_, __, ___) => setState(() => _remoteUid = null),
-    ));
-    if (widget.isVideo) {
-      await _engine.enableVideo();
-      await _engine.startPreview();
-    } else {
-      await _engine.enableAudio();
-    }
-    await _engine.joinChannel(token: '', channelId: widget.callId, uid: 0, options: const ChannelMediaOptions());
-  }
-
-  Future<void> _hangup({bool updateDb = true}) async {
-    FlutterRingtonePlayer().stop();
-    if (updateDb) {
-      try { await FirebaseFirestore.instance.collection('calls').doc(widget.callId).update({'status': 'ended'}); } catch (_) {}
-    }
-    _timer?.cancel();
-    _sub?.cancel();
-    await _engine.leaveChannel();
-    await _engine.release();
-    if (mounted) Navigator.pop(context);
-  }
-
-  @override
-  void dispose() {
-    FlutterRingtonePlayer().stop();
-    _timer?.cancel();
-    _sub?.cancel();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF004D40),
-      body: Stack(
+      body: ListView(
+        padding: const EdgeInsets.all(16),
         children: [
-          if (widget.isVideo && _remoteUid != null)
-            Positioned.fill(child: AgoraVideoView(controller: VideoViewController.remote(rtcEngine: _engine, canvas: VideoCanvas(uid: _remoteUid), connection: RtcConnection(channelId: widget.callId)))),
-          if (widget.isVideo && _localJoined)
-            Positioned(top: 40, right: 16, width: 110, height: 150, child: ClipRRect(borderRadius: BorderRadius.circular(12), child: AgoraVideoView(controller: VideoViewController(rtcEngine: _engine, canvas: const VideoCanvas(uid: 0))))),
-          Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                Column(children: [
-                  if (!widget.isVideo || _remoteUid == null)
-                    CircleAvatar(radius: 45, backgroundColor: Colors.white24, child: Text(widget.peerName[0].toUpperCase(), style: const TextStyle(fontSize: 36, color: Colors.white))),
-                  const SizedBox(height: 12),
-                  Text(widget.peerName, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  Text(_status, style: const TextStyle(color: Colors.white70, fontSize: 16)),
-                ]),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    if (!_accepted && !widget.isCaller)
-                      FloatingActionButton(
-                        backgroundColor: const Color(0xFF25D366),
-                        onPressed: () {
-                          FlutterRingtonePlayer().stop();
-                          FirebaseFirestore.instance.collection('calls').doc(widget.callId).update({'status': 'accepted'});
-                        },
-                        child: const Icon(Icons.call, color: Colors.white),
-                      )
-                    else
-                      CircleAvatar(
-                        radius: 26, backgroundColor: _muted ? Colors.white : Colors.white24,
-                        child: IconButton(
-                          icon: Icon(_muted ? Icons.mic_off : Icons.mic, color: _muted ? Colors.black : Colors.white),
-                          onPressed: () {
-                            setState(() => _muted = !_muted);
-                            _engine.muteLocalAudioStream(_muted);
-                          },
-                        ),
-                      ),
-                    FloatingActionButton(backgroundColor: Colors.red, onPressed: () => _hangup(updateDb: true), child: const Icon(Icons.call_end, color: Colors.white)),
-                    if (_accepted || widget.isCaller)
-                      CircleAvatar(
-                        radius: 26, backgroundColor: _speaker ? Colors.white : Colors.white24,
-                        child: IconButton(
-                          icon: Icon(_speaker ? Icons.volume_up : Icons.volume_off, color: _speaker ? Colors.black : Colors.white),
-                          onPressed: () {
-                            setState(() => _speaker = !_speaker);
-                            _engine.setEnableSpeakerphone(_speaker);
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+          ListTile(
+            leading: CircleAvatar(backgroundColor: const Color(0xFF00A884), child: const Icon(Icons.add, color: Colors.white)),
+            title: const Text('Add Status (Photo)', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('Share a photo with your contacts (24h)'),
+            onTap: () => _addPhotoStory(context),
+          ),
+          const Divider(),
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('stories').orderBy('createdAt', descending: true).snapshots(),
+            builder: (_, snap) {
+              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              return Column(
+                children: snap.data!.docs.map((d) {
+                  final s = d.data() as Map<String, dynamic>;
+                  return ListTile(
+                    leading: const CircleAvatar(backgroundColor: Color(0xFFE0F2F1), child: Icon(Icons.person, color: Color(0xFF00695C))),
+                    title: Text(s['userName'] ?? 'User', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text('Tap to view photo status'),
+                    onTap: () {
+                      if (s['imageData'] != null) {
+                        showDialog(context: context, builder: (_) => Dialog(child: Image.memory(base64Decode(s['imageData']))));
+                      }
+                    },
+                  );
+                }).toList(),
+              );
+            },
           ),
         ],
       ),
