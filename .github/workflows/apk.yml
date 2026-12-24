@@ -13,7 +13,7 @@ jobs:
           rm -rf android
           flutter create --org com.example --project-name vexa --platforms=android .
           cp /tmp/google-services.json android/app/google-services.json
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts
           sed -i '/com.android.application/a \    id("com.google.gms.google-services") version "4.4.2" apply false' android/settings.gradle.kts
           sed -i '/com.android.application/a \    id("com.google.gms.google-services")' android/app/build.gradle.kts
           sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>' android/app/src/main/AndroidManifest.xml
@@ -22,6 +22,6 @@ jobs:
       - run: flutter build apk --release
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.5
+          tag_name: v1.0.6
           name: VEXA Pro Unlimited Release
           files: build/app/outputs/flutter-apk/app-release.apk
