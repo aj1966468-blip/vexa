@@ -16,12 +16,12 @@ jobs:
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts
           sed -i '/com.android.application/a \    id("com.google.gms.google-services") version "4.4.2" apply false' android/settings.gradle.kts
           sed -i '/com.android.application/a \    id("com.google.gms.google-services")' android/app/build.gradle.kts
-          sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.CAMERA"/>' android/app/src/main/AndroidManifest.xml
+          sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - run: dart run flutter_launcher_icons
       - run: flutter build apk --release
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: VEXA Ultimate Edition
+          tag_name: v1.2.2
+          name: VEXA Live Call Release
           files: build/app/outputs/flutter-apk/app-release.apk
