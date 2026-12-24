@@ -9,7 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 final ValueNotifier<bool> darkModeNotifier = ValueNotifier<bool>(false);
 
@@ -299,8 +299,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<String> _savedFriends = [];
   List<String> _favoriteFriends = [];
   List<String> _archivedFriends = [];
-  StreamSubscription<QuerySnapshot>? _incomingCallSub;
-  bool _isCallScreenOpen = false;
 
   final List<String> _filters = ['All', 'Favorites', 'Groups', 'Unread', 'Archived'];
   final List<String> _moods = ['☕ Available', '💼 Busy', '✈️ Traveling', '🌙 Sleeping', '📚 Studying'];
@@ -311,7 +309,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _setOnlineStatus(true);
     _loadSavedFriends();
-    _listenForIncomingCalls();
   }
 
   @override
@@ -350,33 +347,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _listenForIncomingCalls() {
-    _incomingCallSub = FirebaseFirestore.instance
-        .collection('calls')
-        .where('receiverId', isEqualTo: widget.currentUserId)
-        .where('status', isEqualTo: 'ringing')
-        .snapshots()
-        .listen((snapshot) {
-      if (snapshot.docs.isNotEmpty && !_isCallScreenOpen && mounted) {
-        final callDoc = snapshot.docs.first;
-        final data = callDoc.data();
-        _isCallScreenOpen = true;
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => WebRTCCallScreen(
-              callId: callDoc.id,
-              currentUserId: widget.currentUserId,
-              peerName: data['callerName'] ?? 'VEXA User',
-              isVideo: data['isVideo'] ?? false,
-              isCaller: false,
-            ),
-          ),
-        ).then((_) => _isCallScreenOpen = false);
-      }
-    });
-  }
-
   void _updateMood(String newMood) async {
     setState(() => _myMood = newMood);
     await FirebaseFirestore.instance.collection('users').doc(widget.currentUserId).update({'mood': newMood});
@@ -385,7 +355,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _incomingCallSub?.cancel();
     _setOnlineStatus(false);
     super.dispose();
   }
@@ -683,6 +652,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             friendName: friendName,
                             friendMood: friendMood,
                             isFriendOnline: isFriendOnline,
+                            friendContact: data['contact'] ?? '',
                           ),
                         ),
                       );
@@ -715,7 +685,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       chatsTab,
       const Center(child: Text('Updates & 24h Stories', style: TextStyle(fontSize: 16, color: Colors.grey))),
       const Center(child: Text('Communities & Groups', style: TextStyle(fontSize: 16, color: Colors.grey))),
-      const Center(child: Text('Unlimited Free Calls History', style: TextStyle(fontSize: 16, color: Colors.grey))),
+      const Center(child: Text('Recent Calls', style: TextStyle(fontSize: 16, color: Colors.grey))),
     ];
 
     return Scaffold(
@@ -967,6 +937,7 @@ class ChatScreen extends StatefulWidget {
   final String friendName;
   final String friendMood;
   final bool isFriendOnline;
+  final String friendContact;
 
   const ChatScreen({
     super.key,
@@ -976,6 +947,7 @@ class ChatScreen extends StatefulWidget {
     required this.friendName,
     required this.friendMood,
     required this.isFriendOnline,
+    required this.friendContact,
   });
 
   @override
@@ -1084,31 +1056,11 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  Future<void> _startUnlimitedWebRTCCall(bool isVideo) async {
-    final callDoc = FirebaseFirestore.instance.collection('calls').doc();
-    await callDoc.set({
-      'callerId': widget.currentUserId,
-      'callerName': widget.currentUserName,
-      'receiverId': widget.friendId,
-      'receiverName': widget.friendName,
-      'isVideo': isVideo,
-      'status': 'ringing',
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-
-    if (!mounted) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => WebRTCCallScreen(
-          callId: callDoc.id,
-          currentUserId: widget.currentUserId,
-          peerName: widget.friendName,
-          isVideo: isVideo,
-          isCaller: true,
-        ),
-      ),
-    );
+  Future<void> _makePhoneCall() async {
+    final cleanPhone = widget.friendContact.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (cleanPhone.isNotEmpty) {
+      await launchUrl(Uri.parse('tel:$cleanPhone'));
+    }
   }
 
   @override
@@ -1137,12 +1089,8 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.videocam_rounded, color: Colors.white),
-            onPressed: () => _startUnlimitedWebRTCCall(true),
-          ),
-          IconButton(
             icon: const Icon(Icons.call_rounded, color: Colors.white),
-            onPressed: () => _startUnlimitedWebRTCCall(false),
+            onPressed: _makePhoneCall,
           ),
         ],
       ),
@@ -1186,14 +1134,14 @@ class _ChatScreenState extends State<ChatScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(isPlaying ? Icons.stop_circle : Icons.play_circle_fill, color: const Color(0xFF00695C), size: 32),
+                            Icon(isPlaying ? Icons.stop_circle : Icons.play_circle_fill, color: const Color(0xFF00695C), size: 34),
                             const SizedBox(width: 8),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Voice Message', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87)),
+                                Text(isPlaying ? 'Playing... ılılıllıılı' : 'ılılıllıılılıllı', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF00695C))),
                                 if (msg['noiseClean'] == true)
-                                  const Text('🔇 Noise Cancelled', style: TextStyle(fontSize: 10, color: Color(0xFF00695C))),
+                                  const Text('🔇 Noise Cancelled', style: TextStyle(fontSize: 10, color: Colors.grey)),
                               ],
                             ),
                           ],
@@ -1303,271 +1251,3 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 }
-
-class WebRTCCallScreen extends StatefulWidget {
-  final String callId;
-  final String currentUserId;
-  final String peerName;
-  final bool isVideo;
-  final bool isCaller;
-
-  const WebRTCCallScreen({
-    super.key,
-    required this.callId,
-    required this.currentUserId,
-    required this.peerName,
-    required this.isVideo,
-    required this.isCaller,
-  });
-
-  @override
-  State<WebRTCCallScreen> createState() => _WebRTCCallScreenState();
-}
-
-class _WebRTCCallScreenState extends State<WebRTCCallScreen> {
-  RTCPeerConnection? _peerConnection;
-  MediaStream? _localStream;
-  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
-  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
-  String _callStatus = 'Connecting...';
-  bool _isMuted = false;
-  bool _isSpeakerOn = true;
-  bool _isAccepted = false;
-  StreamSubscription? _callSub;
-  StreamSubscription? _candidatesSub;
-
-  final Map<String, dynamic> _iceServers = {
-    'iceServers': [
-      {'urls': 'stun:google.com'},
-      {'urls': 'stun:google.com'},
-    ]
-  };
-
-  @override
-  void initState() {
-    super.initState();
-    _initCall();
-  }
-
-  Future<void> _initCall() async {
-    await _localRenderer.initialize();
-    await _remoteRenderer.initialize();
-
-    if (widget.isCaller) {
-      setState(() {
-        _isAccepted = true;
-        _callStatus = 'Ringing...';
-      });
-      await _setupPeerConnection();
-      final callRef = FirebaseFirestore.instance.collection('calls').doc(widget.callId);
-
-      _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
-        callRef.collection('callerCandidates').add(candidate.toMap());
-      };
-
-      RTCSessionDescription offer = await _peerConnection!.createOffer();
-      await _peerConnection!.setLocalDescription(offer);
-      await callRef.update({
-        'offer': {'sdp': offer.sdp, 'type': offer.type}
-      });
-
-      _callSub = callRef.snapshots().listen((snapshot) async {
-        final data = snapshot.data();
-        if (data == null) return;
-        if (data['status'] == 'ended') {
-          _endCall(updateDb: false);
-        }
-        if (data['answer'] != null && await _peerConnection!.getRemoteDescription() == null) {
-          final answer = RTCSessionDescription(data['answer']['sdp'], data['answer']['type']);
-          await _peerConnection!.setRemoteDescription(answer);
-          if (mounted) setState(() => _callStatus = 'Connected • Unlimited Free');
-        }
-      });
-
-      _candidatesSub = callRef.collection('calleeCandidates').snapshots().listen((snapshot) {
-        for (var change in snapshot.docChanges) {
-          if (change.type == DocumentChangeType.added) {
-            final data = change.doc.data()!;
-            _peerConnection!.addCandidate(RTCIceCandidate(data['candidate'], data['sdpMid'], data['sdpMLineIndex']));
-          }
-        }
-      });
-    } else {
-      setState(() => _callStatus = widget.isVideo ? 'Incoming Video Call...' : 'Incoming Audio Call...');
-      _callSub = FirebaseFirestore.instance.collection('calls').doc(widget.callId).snapshots().listen((snapshot) {
-        final data = snapshot.data();
-        if (data != null && data['status'] == 'ended') {
-          _endCall(updateDb: false);
-        }
-      });
-    }
-  }
-
-  Future<void> _acceptIncomingCall() async {
-    setState(() {
-      _isAccepted = true;
-      _callStatus = 'Connected • Unlimited Free';
-    });
-    await _setupPeerConnection();
-    final callRef = FirebaseFirestore.instance.collection('calls').doc(widget.callId);
-
-    _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
-      callRef.collection('calleeCandidates').add(candidate.toMap());
-    };
-
-    final callSnap = await callRef.get();
-    final offerData = callSnap.data()?['offer'];
-    if (offerData != null) {
-      await _peerConnection!.setRemoteDescription(RTCSessionDescription(offerData['sdp'], offerData['type']));
-      RTCSessionDescription answer = await _peerConnection!.createAnswer();
-      await _peerConnection!.setLocalDescription(answer);
-      await callRef.update({
-        'status': 'accepted',
-        'answer': {'sdp': answer.sdp, 'type': answer.type}
-      });
-    }
-
-    _candidatesSub = callRef.collection('callerCandidates').snapshots().listen((snapshot) {
-      for (var change in snapshot.docChanges) {
-        if (change.type == DocumentChangeType.added) {
-          final data = change.doc.data()!;
-          _peerConnection!.addCandidate(RTCIceCandidate(data['candidate'], data['sdpMid'], data['sdpMLineIndex']));
-        }
-      }
-    });
-  }
-
-  Future<void> _setupPeerConnection() async {
-    _peerConnection = await createPeerConnection(_iceServers);
-    _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
-      'video': widget.isVideo ? {'facingMode': 'user'} : false,
-    });
-    _localRenderer.srcObject = _localStream;
-
-    _localStream!.getTracks().forEach((track) {
-      _peerConnection!.addTrack(track, _localStream!);
-    });
-
-    _peerConnection!.onTrack = (RTCTrackEvent event) {
-      if (event.streams.isNotEmpty) {
-        setState(() => _remoteRenderer.srcObject = event.streams[0]);
-      }
-    };
-  }
-
-  Future<void> _endCall({bool updateDb = true}) async {
-    if (updateDb) {
-      try {
-        await FirebaseFirestore.instance.collection('calls').doc(widget.callId).update({'status': 'ended'});
-      } catch (_) {}
-    }
-    _callSub?.cancel();
-    _candidatesSub?.cancel();
-    _localStream?.dispose();
-    await _peerConnection?.close();
-    if (mounted) Navigator.pop(context);
-  }
-
-  @override
-  void dispose() {
-    _callSub?.cancel();
-    _candidatesSub?.cancel();
-    _localRenderer.dispose();
-    _remoteRenderer.dispose();
-    _localStream?.dispose();
-    _peerConnection?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF004D40),
-      body: SafeArea(
-        child: Stack(
-          children: [
-            if (widget.isVideo && _isAccepted)
-              Positioned.fill(child: RTCVideoView(_remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 50),
-                  child: Column(
-                    children: [
-                      CircleAvatar(
-                        radius: 46,
-                        backgroundColor: Colors.white24,
-                        child: Text(widget.peerName[0].toUpperCase(), style: const TextStyle(fontSize: 38, color: Colors.white, fontWeight: FontWeight.bold)),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(widget.peerName, style: const TextStyle(fontSize: 26, color: Colors.white, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 8),
-                      Text(_callStatus, style: const TextStyle(fontSize: 15, color: Colors.white70)),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 45),
-                  child: !_isAccepted && !widget.isCaller
-                      ? Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [
-                            FloatingActionButton.large(
-                              heroTag: 'reject',
-                              backgroundColor: Colors.red,
-                              onPressed: () => _endCall(updateDb: true),
-                              child: const Icon(Icons.call_end, color: Colors.white, size: 34),
-                            ),
-                            FloatingActionButton.large(
-                              heroTag: 'accept',
-                              backgroundColor: const Color(0xFF25D366),
-                              onPressed: _acceptIncomingCall,
-                              child: const Icon(Icons.call, color: Colors.white, size: 34),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [
-                            CircleAvatar(
-                              radius: 28,
-                              backgroundColor: _isMuted ? Colors.white : Colors.white24,
-                              child: IconButton(
-                                icon: Icon(_isMuted ? Icons.mic_off : Icons.mic, color: _isMuted ? Colors.black : Colors.white),
-                                onPressed: () {
-                                  setState(() => _isMuted = !_isMuted);
-                                  _localStream?.getAudioTracks().forEach((t) => t.enabled = !_isMuted);
-                                },
-                              ),
-                            ),
-                            FloatingActionButton.large(
-                              heroTag: 'end',
-                              backgroundColor: Colors.red,
-                              onPressed: () => _endCall(updateDb: true),
-                              child: const Icon(Icons.call_end, color: Colors.white, size: 34),
-                            ),
-                            CircleAvatar(
-                              radius: 28,
-                              backgroundColor: _isSpeakerOn ? Colors.white : Colors.white24,
-                              child: IconButton(
-                                icon: Icon(_isSpeakerOn ? Icons.volume_up : Icons.volume_off, color: _isSpeakerOn ? Colors.black : Colors.white),
-                                onPressed: () {
-                                  setState(() => _isSpeakerOn = !_isSpeakerOn);
-                                  Helper.setSpeakerphoneOn(_isSpeakerOn);
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-// END_OF_VEXA_CODE
