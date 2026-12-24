@@ -516,7 +516,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               final data = doc.data() as Map<String, dynamic>;
               final contact = (data['contact'] ?? '').toString().toLowerCase();
               final cleanQuery = _searchQuery.toLowerCase();
-              return contact == cleanQuery || contact.endsWith(cleanQuery) && cleanQuery.length >= 9;
+              return contact == cleanQuery || (contact.endsWith(cleanQuery) && cleanQuery.length >= 9);
             }).toList();
           } else {
             visibleUsers = allUsers.where((doc) {
@@ -1539,3 +1539,35 @@ class _WebRTCCallScreenState extends State<WebRTCCallScreen> {
                                 onPressed: () {
                                   setState(() => _isMuted = !_isMuted);
                                   _localStream?.getAudioTracks().forEach((t) => t.enabled = !_isMuted);
+                                },
+                              ),
+                            ),
+                            FloatingActionButton.large(
+                              heroTag: 'end',
+                              backgroundColor: Colors.red,
+                              onPressed: () => _endCall(updateDb: true),
+                              child: const Icon(Icons.call_end, color: Colors.white, size: 34),
+                            ),
+                            CircleAvatar(
+                              radius: 28,
+                              backgroundColor: _isSpeakerOn ? Colors.white : Colors.white24,
+                              child: IconButton(
+                                icon: Icon(_isSpeakerOn ? Icons.volume_up : Icons.volume_off, color: _isSpeakerOn ? Colors.black : Colors.white),
+                                onPressed: () {
+                                  setState(() => _isSpeakerOn = !_isSpeakerOn);
+                                  Helper.setSpeakerphoneOn(_isSpeakerOn);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+// END_OF_VEXA_CODE
