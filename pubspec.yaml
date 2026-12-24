@@ -1,7 +1,7 @@
 name: vexa
 description: "VEXA - Connect The World"
 publish_to: 'none'
-version: 0.2.0+1
+version: 0.3.0+1
 
 environment:
   sdk: ^3.14.3
@@ -13,10 +13,9 @@ dependencies:
   cloud_firestore: ^5.6.0
   shared_preferences: ^2.3.3
   image_picker: ^1.1.2
-  record: ^6.0.0
-  audioplayers: ^6.1.0
-  path_provider: ^2.1.5
-  url_launcher: ^6.3.1
+  agora_rtc_engine: ^6.3.2
+  permission_handler: ^11.3.1
+  flutter_ringtone_player: ^4.0.0+3
 
 dev_dependencies:
   flutter_test:
