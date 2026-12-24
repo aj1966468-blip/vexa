@@ -13,7 +13,9 @@ jobs:
           rm -rf android
           flutter create --org com.example --project-name vexa --platforms=android .
           cp /tmp/google-services.json android/app/google-services.json
-          python3 -c 'import re; p="android/app/build.gradle.kts"; s=open(p).read(); s=re.sub(r"compileSdk\s*=\s*[^\n]+", "compileSdk = 35", s); s=re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 24", s); open(p,"w").write(s)'
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle.kts
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts
+          sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 35/g' android/app/build.gradle.kts
           sed -i '/com.android.application/a \    id("com.google.gms.google-services") version "4.4.2" apply false' android/settings.gradle.kts
           sed -i '/com.android.application/a \    id("com.google.gms.google-services")' android/app/build.gradle.kts
           sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>' android/app/src/main/AndroidManifest.xml
@@ -22,6 +24,6 @@ jobs:
       - run: flutter build apk --release
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
+          tag_name: v1.1.1
           name: VEXA Pro Unlimited Release
           files: build/app/outputs/flutter-apk/app-release.apk
