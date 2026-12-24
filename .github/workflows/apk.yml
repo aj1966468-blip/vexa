@@ -22,6 +22,6 @@ jobs:
       - run: flutter build apk --release
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.2
-          name: VEXA Clean Release
+          tag_name: v1.2.0
+          name: VEXA Ultimate Edition
           files: build/app/outputs/flutter-apk/app-release.apk
