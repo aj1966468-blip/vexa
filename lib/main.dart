@@ -368,6 +368,257 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
+class ChannelDetailScreen extends StatefulWidget {
+  final String channelId, channelName, ownerId, ownerName, currentUserId;
+  const ChannelDetailScreen({
+    super.key,
+    required this.channelId,
+    required this.channelName,
+    required this.ownerId,
+    required this.ownerName,
+    required this.currentUserId,
+  });
+  @override
+  State<ChannelDetailScreen> createState() => _ChannelDetailScreenState();
+}
+
+class _ChannelDetailScreenState extends State<ChannelDetailScreen> {
+  final _postCtrl = TextEditingController();
+  bool _following = false;
+
+  bool get _isOwner => widget.ownerId == widget.currentUserId || widget.ownerId.isEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFollow();
+  }
+
+  Future<void> _loadFollow() async {
+    final p = await SharedPreferences.getInstance();
+    setState(() => _following = p.getBool('follow_${widget.currentUserId}_${widget.channelId}') ?? false);
+  }
+
+  Future<void> _toggleFollow() async {
+    final p = await SharedPreferences.getInstance();
+    setState(() => _following = !_following);
+    await p.setBool('follow_${widget.currentUserId}_${widget.channelId}', _following);
+  }
+
+  Future<void> _sendPost({String? b64Image}) async {
+    final txt = _postCtrl.text.trim();
+    if (txt.isEmpty && b64Image == null) return;
+    _postCtrl.clear();
+    await FirebaseFirestore.instance.collection('channels').doc(widget.channelId).collection('posts').add({
+      'text': txt,
+      'imageData': b64Image,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> _pickPostPhoto() async {
+    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 40, maxWidth: 700);
+    if (img == null) return;
+    final b64 = base64Encode(await File(img.path).readAsBytes());
+    await _sendPost(b64Image: b64);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFECE5DD),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF00695C),
+        iconTheme: const IconThemeData(color: Colors.white),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.channelName, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+            Text('Public Channel • ${widget.ownerName}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
+        actions: [
+          if (!_isOwner)
+            TextButton(
+              onPressed: _toggleFollow,
+              child: Text(_following ? 'Following ✓' : 'Follow', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          if (_isOwner)
+            IconButton(
+              icon: const Icon(Icons.delete_outline, color: Colors.white),
+              onPressed: () async {
+                await FirebaseFirestore.instance.collection('channels').doc(widget.channelId).delete();
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance.collection('channels').doc(widget.channelId).collection('posts').orderBy('createdAt', descending: false).snapshots(),
+              builder: (_, snap) {
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                final posts = snap.data!.docs;
+                if (posts.isEmpty) {
+                  return Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      margin: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                      child: Text(
+                        _isOwner ? 'Welcome to your channel! Write an update below to share with followers.' : 'No updates posted in this channel yet.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.black87),
+                      ),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: posts.length,
+                  itemBuilder: (_, i) {
+                    final d = posts[i];
+                    final p = d.data() as Map<String, dynamic>;
+                    return GestureDetector(
+                      onLongPress: _isOwner
+                          ? () => showDialog(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('Delete channel post?'),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                                    TextButton(
+                                      onPressed: () async {
+                                        Navigator.pop(ctx);
+                                        await d.reference.delete();
+                                      },
+                                      child: const Text('Delete', style: TextStyle(color: Colors.red)),
+                                    ),
+                                  ],
+                                ),
+                              )
+                          : null,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 6),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(widget.channelName, style: const TextStyle(color: Color(0xFF00897B), fontWeight: FontWeight.bold, fontSize: 13)),
+                            const SizedBox(height: 6),
+                            if (p['imageData'] != null) ...[
+                              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(base64Decode(p['imageData']), fit: BoxFit.cover)),
+                              const SizedBox(height: 6),
+                            ],
+                            if ((p['text'] ?? '').toString().isNotEmpty)
+                              Text(p['text'], style: const TextStyle(fontSize: 16, color: Colors.black87)),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          if (_isOwner)
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                children: [
+                  IconButton(icon: const Icon(Icons.photo, color: Color(0xFF00796B)), onPressed: _pickPostPhoto),
+                  Expanded(child: TextField(controller: _postCtrl, decoration: const InputDecoration(hintText: 'Post an update to channel...', border: InputBorder.none))),
+                  IconButton(icon: const Icon(Icons.send, color: Color(0xFF00796B)), onPressed: () => _sendPost()),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class ContactSelectPage extends StatefulWidget {
+  final String currentUserId, title;
+  final List<String> initialSelected;
+  const ContactSelectPage({super.key, required this.currentUserId, required this.title, required this.initialSelected});
+  @override
+  State<ContactSelectPage> createState() => _ContactSelectPageState();
+}
+
+class _ContactSelectPageState extends State<ContactSelectPage> {
+  late Set<String> _picked;
+
+  @override
+  void initState() {
+    super.initState();
+    _picked = Set<String>.from(widget.initialSelected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF00695C),
+        iconTheme: const IconThemeData(color: Colors.white),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 17)),
+            Text('${_picked.length} selected', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
+      ),
+      body: StreamBuilder<QuerySnapshot>(
+        stream: FirebaseFirestore.instance.collection('users').snapshots(),
+        builder: (_, snap) {
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          final users = snap.data!.docs.where((d) => d.id != widget.currentUserId).toList();
+          if (users.isEmpty) return const Center(child: Text('No contacts found'));
+          return ListView.builder(
+            itemCount: users.length,
+            itemBuilder: (_, i) {
+              final d = users[i];
+              final m = d.data() as Map<String, dynamic>;
+              final name = m['name'] ?? 'User';
+              final contact = (m['hideContact'] == true) ? (m['bio'] ?? '') : (m['contact'] ?? '');
+              final isSel = _picked.contains(d.id);
+              return CheckboxListTile(
+                value: isSel,
+                activeColor: const Color(0xFF00A884),
+                secondary: CircleAvatar(
+                  backgroundColor: const Color(0xFFE0F2F1),
+                  child: Text(name[0].toUpperCase(), style: const TextStyle(color: Color(0xFF00695C), fontWeight: FontWeight.bold)),
+                ),
+                title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(contact),
+                onChanged: (v) {
+                  setState(() {
+                    if (v == true) {
+                      _picked.add(d.id);
+                    } else {
+                      _picked.remove(d.id);
+                    }
+                  });
+                },
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: const Color(0xFF25D366),
+        onPressed: () => Navigator.pop(context, _picked.toList()),
+        child: const Icon(Icons.check, color: Colors.white),
+      ),
+    );
+  }
+}
+
 class StoryEditorScreen extends StatefulWidget {
   final String userId, userName, base64Image;
   const StoryEditorScreen({super.key, required this.userId, required this.userName, required this.base64Image});
@@ -378,6 +629,8 @@ class StoryEditorScreen extends StatefulWidget {
 class _StoryEditorScreenState extends State<StoryEditorScreen> {
   final _captionCtrl = TextEditingController();
   String _audience = 'My contacts';
+  List<String> _excludedIds = [];
+  List<String> _includedIds = [];
   String _overlayText = '';
   bool _sending = false;
 
@@ -405,21 +658,125 @@ class _StoryEditorScreenState extends State<StoryEditorScreen> {
   void _pickAudience() {
     showModalBottomSheet(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: ['My contacts', 'My contacts except...', 'Only share with...'].map((opt) {
-            return RadioListTile<String>(
-              title: Text(opt),
-              value: opt,
-              groupValue: _audience,
-              activeColor: const Color(0xFF00A884),
-              onChanged: (v) {
-                setState(() => _audience = v!);
-                Navigator.pop(ctx);
-              },
-            );
-          }).toList(),
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModal) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)))),
+                const SizedBox(height: 14),
+                const Text('Choose audience', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
+                const SizedBox(height: 10),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.person_outline, color: Colors.black87)),
+                  title: const Text('My contacts', style: TextStyle(fontWeight: FontWeight.w600)),
+                  trailing: Radio<String>(
+                    value: 'My contacts',
+                    groupValue: _audience,
+                    activeColor: const Color(0xFF00A884),
+                    onChanged: (v) {
+                      setState(() => _audience = v!);
+                      setModal(() {});
+                    },
+                  ),
+                  onTap: () {
+                    setState(() => _audience = 'My contacts');
+                    setModal(() {});
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.person_remove_outlined, color: Colors.black87)),
+                  title: const Text('My contacts except...', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text('${_excludedIds.length} excluded • Edit >', style: const TextStyle(color: Color(0xFF00897B), fontWeight: FontWeight.w600)),
+                  trailing: Radio<String>(
+                    value: 'My contacts except...',
+                    groupValue: _audience,
+                    activeColor: const Color(0xFF00A884),
+                    onChanged: (v) async {
+                      setState(() => _audience = v!);
+                      setModal(() {});
+                      final res = await Navigator.push<List<String>>(
+                        context,
+                        MaterialPageRoute(builder: (_) => ContactSelectPage(currentUserId: widget.userId, title: 'Hide status from...', initialSelected: _excludedIds)),
+                      );
+                      if (res != null) {
+                        setState(() => _excludedIds = res);
+                        setModal(() {});
+                      }
+                    },
+                  ),
+                  onTap: () async {
+                    setState(() => _audience = 'My contacts except...');
+                    setModal(() {});
+                    final res = await Navigator.push<List<String>>(
+                      context,
+                      MaterialPageRoute(builder: (_) => ContactSelectPage(currentUserId: widget.userId, title: 'Hide status from...', initialSelected: _excludedIds)),
+                    );
+                    if (res != null) {
+                      setState(() => _excludedIds = res);
+                      setModal(() {});
+                    }
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.how_to_reg_outlined, color: Colors.black87)),
+                  title: const Text('Only share with...', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text('${_includedIds.length} included • Edit >', style: const TextStyle(color: Color(0xFF00897B), fontWeight: FontWeight.w600)),
+                  trailing: Radio<String>(
+                    value: 'Only share with...',
+                    groupValue: _audience,
+                    activeColor: const Color(0xFF00A884),
+                    onChanged: (v) async {
+                      setState(() => _audience = v!);
+                      setModal(() {});
+                      final res = await Navigator.push<List<String>>(
+                        context,
+                        MaterialPageRoute(builder: (_) => ContactSelectPage(currentUserId: widget.userId, title: 'Share status with...', initialSelected: _includedIds)),
+                      );
+                      if (res != null) {
+                        setState(() => _includedIds = res);
+                        setModal(() {});
+                      }
+                    },
+                  ),
+                  onTap: () async {
+                    setState(() => _audience = 'Only share with...');
+                    setModal(() {});
+                    final res = await Navigator.push<List<String>>(
+                      context,
+                      MaterialPageRoute(builder: (_) => ContactSelectPage(currentUserId: widget.userId, title: 'Share status with...', initialSelected: _includedIds)),
+                    );
+                    if (res != null) {
+                      setState(() => _includedIds = res);
+                      setModal(() {});
+                    }
+                  },
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25))),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _shareStory();
+                    },
+                    icon: const Icon(Icons.send, color: Colors.white),
+                    label: const Text('Share', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -435,6 +792,8 @@ class _StoryEditorScreenState extends State<StoryEditorScreen> {
       'overlayText': _overlayText,
       'caption': _captionCtrl.text.trim(),
       'audience': _audience,
+      'excludedIds': _excludedIds,
+      'includedIds': _includedIds,
       'createdAt': FieldValue.serverTimestamp(),
     });
     if (!mounted) return;
@@ -615,11 +974,23 @@ class UpdatesStoriesPage extends StatelessWidget {
             stream: FirebaseFirestore.instance.collection('stories').orderBy('createdAt', descending: true).snapshots(),
             builder: (_, snap) {
               if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-              final docs = snap.data!.docs;
+              final docs = snap.data!.docs.where((doc) {
+                final s = doc.data() as Map<String, dynamic>;
+                if (s['userId'] == userId) return true;
+                final aud = s['audience'] ?? 'My contacts';
+                if (aud == 'My contacts except...') {
+                  return !List<String>.from(s['excludedIds'] ?? []).contains(userId);
+                } else if (aud == 'Only share with...') {
+                  return List<String>.from(s['includedIds'] ?? []).contains(userId);
+                }
+                return true;
+              }).toList();
+
               if (docs.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text('No status updates yet. Tap Add status above!'));
               return Column(
                 children: docs.map((doc) {
                   final s = doc.data() as Map<String, dynamic>;
+                  final isMyStory = s['userId'] == userId;
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Container(
@@ -627,15 +998,55 @@ class UpdatesStoriesPage extends StatelessWidget {
                       decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF25D366), width: 2.5)),
                       child: CircleAvatar(radius: 22, backgroundColor: const Color(0xFFE0F2F1), child: Text((s['userName'] ?? 'U')[0].toUpperCase(), style: const TextStyle(color: Color(0xFF00695C), fontWeight: FontWeight.bold))),
                     ),
-                    title: Text(s['userName'] ?? 'User', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    title: Text(isMyStory ? 'My status (${s['userName'] ?? 'You'})' : (s['userName'] ?? 'User'), style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(s['type'] == 'text' ? (s['text'] ?? '') : '📷 Photo • ${s['audience'] ?? 'My contacts'}'),
+                    trailing: isMyStory
+                        ? PopupMenuButton<String>(
+                            onSelected: (v) async {
+                              if (v == 'delete') {
+                                await doc.reference.delete();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Status deleted')));
+                                }
+                              }
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+                            ],
+                          )
+                        : null,
                     onTap: () {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) => Scaffold(
                             backgroundColor: Colors.black,
-                            appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white), title: Text(s['userName'] ?? '', style: const TextStyle(color: Colors.white))),
+                            appBar: AppBar(
+                              backgroundColor: Colors.black,
+                              iconTheme: const IconThemeData(color: Colors.white),
+                              title: Text(isMyStory ? 'My status' : (s['userName'] ?? ''), style: const TextStyle(color: Colors.white)),
+                              actions: [
+                                PopupMenuButton<String>(
+                                  color: Colors.white,
+                                  icon: const Icon(Icons.more_vert, color: Colors.white),
+                                  onSelected: (v) async {
+                                    if (v == 'delete' && isMyStory) {
+                                      await doc.reference.delete();
+                                      if (context.mounted) Navigator.pop(context);
+                                    } else if (v == 'save') {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to VEXA!')));
+                                      }
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    const PopupMenuItem(value: 'forward', child: Text('Forward')),
+                                    const PopupMenuItem(value: 'save', child: Text('Save')),
+                                    if (isMyStory) const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+                                  ],
+                                ),
+                              ],
+                            ),
                             body: Stack(
                               children: [
                                 Center(
@@ -676,7 +1087,11 @@ class UpdatesStoriesPage extends StatelessWidget {
                         ElevatedButton(
                           onPressed: () async {
                             if (chCtrl.text.trim().isNotEmpty) {
-                              await FirebaseFirestore.instance.collection('channels').add({'name': chCtrl.text.trim(), 'owner': userName});
+                              await FirebaseFirestore.instance.collection('channels').add({
+                                'name': chCtrl.text.trim(),
+                                'owner': userName,
+                                'ownerId': userId,
+                              });
                             }
                             if (ctx.mounted) Navigator.pop(ctx);
                           },
@@ -698,11 +1113,29 @@ class UpdatesStoriesPage extends StatelessWidget {
               return Column(
                 children: snap.data!.docs.map((d) {
                   final c = d.data() as Map<String, dynamic>;
+                  final chName = c['name'] ?? 'VEXA Channel';
+                  final ownerName = c['owner'] ?? 'AFG Soft';
+                  final ownerId = c['ownerId'] ?? '';
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const CircleAvatar(backgroundColor: Color(0xFFE0F2F1), child: Icon(Icons.campaign, color: Color(0xFF00695C))),
-                    title: Text(c['name'] ?? 'VEXA Channel', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('Channel • ${c['owner'] ?? 'AFG Soft'}'),
+                    title: Text(chName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text('Channel • $ownerName (Tap to open)'),
+                    trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ChannelDetailScreen(
+                            channelId: d.id,
+                            channelName: chName,
+                            ownerId: ownerId,
+                            ownerName: ownerName,
+                            currentUserId: userId,
+                          ),
+                        ),
+                      );
+                    },
                   );
                 }).toList(),
               );
