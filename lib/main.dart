@@ -297,7 +297,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final pages = [
       chatsPage,
-      const Center(child: Text('Updates (Next Step)')),
+      UpdatesStoriesPage(userId: widget.currentUserId, userName: widget.currentUserName),
       const Center(child: Text('Communities & Groups')),
       const Center(child: Text('Calls')),
     ];
@@ -305,7 +305,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: isDark ? Colors.grey.shade900 : Colors.white,
-        title: const Text('VEXA', style: TextStyle(color: Color(0xFF00897B), fontWeight: FontWeight.bold, fontSize: 24)),
+        title: Text(_tab == 1 ? 'Updates' : 'VEXA', style: TextStyle(color: _tab == 1 ? (isDark ? Colors.white : Colors.black87) : const Color(0xFF00897B), fontWeight: FontWeight.bold, fontSize: 24)),
         actions: [
           PopupMenuButton<String>(
             onSelected: (v) {
@@ -368,6 +368,225 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
+class UpdatesStoriesPage extends StatelessWidget {
+  final String userId, userName;
+  const UpdatesStoriesPage({super.key, required this.userId, required this.userName});
+
+  Future<void> _postPhotoStory(BuildContext context) async {
+    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 40, maxWidth: 700);
+    if (img == null) return;
+    final b64 = base64Encode(await File(img.path).readAsBytes());
+    if (!context.mounted) return;
+
+    String audience = 'My contacts';
+    final captionCtrl = TextEditingController();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModal) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Choose audience', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+              RadioListTile<String>(title: const Text('My contacts'), value: 'My contacts', groupValue: audience, activeColor: const Color(0xFF00A884), onChanged: (v) => setModal(() => audience = v!)),
+              RadioListTile<String>(title: const Text('My contacts except...'), value: 'My contacts except...', groupValue: audience, activeColor: const Color(0xFF00A884), onChanged: (v) => setModal(() => audience = v!)),
+              RadioListTile<String>(title: const Text('Only share with...'), value: 'Only share with...', groupValue: audience, activeColor: const Color(0xFF00A884), onChanged: (v) => setModal(() => audience = v!)),
+              TextField(controller: captionCtrl, decoration: const InputDecoration(hintText: 'Add caption (Aa)...')),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity, height: 46,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00A884)),
+                  onPressed: () async {
+                    await FirebaseFirestore.instance.collection('stories').add({
+                      'userId': userId, 'userName': userName, 'type': 'image', 'imageData': b64, 'caption': captionCtrl.text.trim(), 'audience': audience, 'createdAt': FieldValue.serverTimestamp(),
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  icon: const Icon(Icons.send, color: Colors.white),
+                  label: const Text('Share', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _postTextStory(BuildContext context) async {
+    final txtCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Share a thought'),
+        content: TextField(controller: txtCtrl, decoration: const InputDecoration(hintText: 'Write your status...')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00A884)),
+            onPressed: () async {
+              if (txtCtrl.text.trim().isNotEmpty) {
+                await FirebaseFirestore.instance.collection('stories').add({
+                  'userId': userId, 'userName': userName, 'type': 'text', 'text': txtCtrl.text.trim(), 'audience': 'My contacts', 'createdAt': FieldValue.serverTimestamp(),
+                });
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Share', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('Status', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Stack(
+              children: [
+                CircleAvatar(radius: 26, backgroundColor: const Color(0xFFE0F2F1), child: Text(userName[0].toUpperCase(), style: const TextStyle(fontSize: 22, color: Color(0xFF00695C), fontWeight: FontWeight.bold))),
+                const Positioned(right: 0, bottom: 0, child: CircleAvatar(radius: 10, backgroundColor: Color(0xFF25D366), child: Icon(Icons.add, size: 14, color: Colors.white))),
+              ],
+            ),
+            title: const Text('Add status', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('Share a thought or photo (24h)'),
+            onTap: () => _postPhotoStory(context),
+          ),
+          const Divider(),
+          const Text('Recent updates', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('stories').orderBy('createdAt', descending: true).snapshots(),
+            builder: (_, snap) {
+              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              final docs = snap.data!.docs;
+              if (docs.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text('No status updates yet. Tap Add status above!'));
+              return Column(
+                children: docs.map((doc) {
+                  final s = doc.data() as Map<String, dynamic>;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF25D366), width: 2.5)),
+                      child: CircleAvatar(radius: 22, backgroundColor: const Color(0xFFE0F2F1), child: Text((s['userName'] ?? 'U')[0].toUpperCase(), style: const TextStyle(color: Color(0xFF00695C), fontWeight: FontWeight.bold))),
+                    ),
+                    title: Text(s['userName'] ?? 'User', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(s['type'] == 'text' ? (s['text'] ?? '') : '📷 Photo • ${s['audience'] ?? 'My contacts'}'),
+                    onTap: () {
+                      showDialog(
+                        context: context,
+                        builder: (_) => Dialog(
+                          backgroundColor: Colors.black,
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(s['userName'] ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                                const SizedBox(height: 12),
+                                if (s['type'] == 'image' && s['imageData'] != null)
+                                  Image.memory(base64Decode(s['imageData']), height: 320, fit: BoxFit.contain)
+                                else
+                                  Padding(padding: const EdgeInsets.all(24), child: Text(s['text'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 22), textAlign: TextAlign.center)),
+                                if ((s['caption'] ?? '').toString().isNotEmpty) ...[const SizedBox(height: 10), Text(s['caption'], style: const TextStyle(color: Colors.white70))],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                }).toList(),
+              );
+            },
+          ),
+          const Divider(),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Channels', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              TextButton.icon(
+                onPressed: () {
+                  final chCtrl = TextEditingController();
+                  showDialog(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Create Channel'),
+                      content: TextField(controller: chCtrl, decoration: const InputDecoration(hintText: 'Channel Name')),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                        ElevatedButton(
+                          onPressed: () async {
+                            if (chCtrl.text.trim().isNotEmpty) {
+                              await FirebaseFirestore.instance.collection('channels').add({'name': chCtrl.text.trim(), 'owner': userName});
+                            }
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
+                          child: const Text('Create'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.add),
+                label: const Text('Create'),
+              ),
+            ],
+          ),
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('channels').snapshots(),
+            builder: (_, snap) {
+              if (!snap.hasData) return const SizedBox();
+              return Column(
+                children: snap.data!.docs.map((d) {
+                  final c = d.data() as Map<String, dynamic>;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(backgroundColor: Color(0xFFE0F2F1), child: Icon(Icons.campaign, color: Color(0xFF00695C))),
+                    title: Text(c['name'] ?? 'VEXA Channel', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text('Channel • ${c['owner'] ?? 'AFG Soft'}'),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ],
+      ),
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FloatingActionButton.small(
+            heroTag: 'txt_story',
+            backgroundColor: Colors.grey.shade200,
+            onPressed: () => _postTextStory(context),
+            child: const Icon(Icons.edit, color: Colors.black87),
+          ),
+          const SizedBox(height: 12),
+          FloatingActionButton(
+            heroTag: 'cam_story',
+            backgroundColor: const Color(0xFF00A884),
+            onPressed: () => _postPhotoStory(context),
+            child: const Icon(Icons.add_a_photo, color: Colors.white),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class ChatScreen extends StatefulWidget {
   final String currentUserId, currentUserName, friendId, friendName;
   final bool isOnline;
@@ -411,10 +630,7 @@ class _ChatScreenState extends State<ChatScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text(
-          count == 1 ? 'Delete message?' : 'Delete $count messages?',
-          style: const TextStyle(fontSize: 16, color: Colors.black54, fontWeight: FontWeight.normal),
-        ),
+        title: Text(count == 1 ? 'Delete message?' : 'Delete $count messages?', style: const TextStyle(fontSize: 16, color: Colors.black54, fontWeight: FontWeight.normal)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -435,17 +651,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 Navigator.pop(ctx);
                 setState(() { _selectedIds.clear(); _selectedIsMe.clear(); });
                 for (var id in idsToDelete) {
-                  await FirebaseFirestore.instance.collection('chats').doc(_room).collection('messages').doc(id).update({
-                    'hiddenFor': FieldValue.arrayUnion([widget.currentUserId]),
-                  });
+                  await FirebaseFirestore.instance.collection('chats').doc(_room).collection('messages').doc(id).update({'hiddenFor': FieldValue.arrayUnion([widget.currentUserId])});
                 }
               },
               child: const Text('Delete for me', style: TextStyle(color: Color(0xFF00897B), fontSize: 16, fontWeight: FontWeight.bold)),
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel', style: TextStyle(color: Color(0xFF00897B), fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Color(0xFF00897B), fontSize: 16, fontWeight: FontWeight.bold))),
           ],
         ),
       ),
@@ -460,25 +671,17 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: isSelecting
           ? AppBar(
               backgroundColor: const Color(0xFF004D40),
-              leading: IconButton(
-                icon: const Icon(Icons.arrow_back, color: Colors.white),
-                onPressed: () => setState(() { _selectedIds.clear(); _selectedIsMe.clear(); }),
-              ),
+              leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => setState(() { _selectedIds.clear(); _selectedIsMe.clear(); })),
               title: Text('${_selectedIds.length}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-              actions: [
-                IconButton(icon: const Icon(Icons.delete_outline, color: Colors.white), onPressed: _showWhatsAppDeleteDialog),
-              ],
+              actions: [IconButton(icon: const Icon(Icons.delete_outline, color: Colors.white), onPressed: _showWhatsAppDeleteDialog)],
             )
           : AppBar(
               backgroundColor: const Color(0xFF00695C),
               iconTheme: const IconThemeData(color: Colors.white),
-              title: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(widget.friendName, style: const TextStyle(color: Colors.white, fontSize: 17)),
-                  Text(widget.isOnline ? 'Online' : 'Offline', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                ],
-              ),
+              title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(widget.friendName, style: const TextStyle(color: Colors.white, fontSize: 17)),
+                Text(widget.isOnline ? 'Online' : 'Offline', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ]),
             ),
       body: Column(
         children: [
@@ -489,59 +692,33 @@ class _ChatScreenState extends State<ChatScreen> {
                 if (!snap.hasData) return const Center(child: CircularProgressIndicator());
                 final docs = snap.data!.docs.where((d) {
                   final m = d.data() as Map<String, dynamic>;
-                  final hiddenFor = List<String>.from(m['hiddenFor'] ?? []);
-                  return !hiddenFor.contains(widget.currentUserId);
+                  return !List<String>.from(m['hiddenFor'] ?? []).contains(widget.currentUserId);
                 }).toList();
-
                 for (var d in docs) {
                   final m = d.data() as Map<String, dynamic>;
                   if (m['senderId'] != widget.currentUserId && m['status'] != 'read') d.reference.update({'status': 'read'});
                 }
-
                 return ListView.builder(
                   padding: const EdgeInsets.all(12),
                   itemCount: docs.length,
                   itemBuilder: (_, i) {
                     final d = docs[i], m = d.data() as Map<String, dynamic>;
-                    final me = m['senderId'] == widget.currentUserId;
-                    final isSelected = _selectedIds.contains(d.id);
-
+                    final me = m['senderId'] == widget.currentUserId, isSelected = _selectedIds.contains(d.id);
                     return GestureDetector(
-                      onLongPress: () {
-                        setState(() {
-                          _selectedIds.add(d.id);
-                          _selectedIsMe[d.id] = me;
-                        });
-                      },
-                      onTap: isSelecting
-                          ? () {
-                              setState(() {
-                                if (isSelected) {
-                                  _selectedIds.remove(d.id);
-                                  _selectedIsMe.remove(d.id);
-                                } else {
-                                  _selectedIds.add(d.id);
-                                  _selectedIsMe[d.id] = me;
-                                }
-                              });
-                            }
-                          : null,
+                      onLongPress: () => setState(() { _selectedIds.add(d.id); _selectedIsMe[d.id] = me; }),
+                      onTap: isSelecting ? () => setState(() { if (isSelected) { _selectedIds.remove(d.id); _selectedIsMe.remove(d.id); } else { _selectedIds.add(d.id); _selectedIsMe[d.id] = me; } }) : null,
                       child: Container(
                         color: isSelected ? const Color(0xFF00A884).withValues(alpha: 0.22) : Colors.transparent,
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Align(
                           alignment: me ? Alignment.centerRight : Alignment.centerLeft,
                           child: Container(
-                            margin: const EdgeInsets.symmetric(vertical: 2),
-                            padding: const EdgeInsets.all(10),
+                            margin: const EdgeInsets.symmetric(vertical: 2), padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(color: me ? const Color(0xFFDCF8C6) : Colors.white, borderRadius: BorderRadius.circular(14)),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                if (m['type'] == 'image' && m['imageData'] != null)
-                                  Image.memory(base64Decode(m['imageData']), width: 200)
-                                else
-                                  Text(m['text'] ?? '', style: const TextStyle(color: Colors.black87, fontSize: 16)),
+                                if (m['type'] == 'image' && m['imageData'] != null) Image.memory(base64Decode(m['imageData']), width: 200) else Text(m['text'] ?? '', style: const TextStyle(color: Colors.black87, fontSize: 16)),
                                 if (me) Icon(m['status'] == 'sent' ? Icons.done : Icons.done_all, size: 15, color: m['status'] == 'read' ? const Color(0xFF00A884) : Colors.grey),
                               ],
                             ),
@@ -556,13 +733,11 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           Container(
             color: Colors.white, padding: const EdgeInsets.all(8),
-            child: Row(
-              children: [
-                IconButton(icon: const Icon(Icons.photo, color: Color(0xFF00796B)), onPressed: _sendPhoto),
-                Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'Message...', border: InputBorder.none))),
-                IconButton(icon: const Icon(Icons.send, color: Color(0xFF00796B)), onPressed: _send),
-              ],
-            ),
+            child: Row(children: [
+              IconButton(icon: const Icon(Icons.photo, color: Color(0xFF00796B)), onPressed: _sendPhoto),
+              Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'Message...', border: InputBorder.none))),
+              IconButton(icon: const Icon(Icons.send, color: Color(0xFF00796B)), onPressed: _send),
+            ]),
           ),
         ],
       ),
@@ -601,16 +776,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(widget.userName)),
-      body: ListView(
-        children: [
-          const SizedBox(height: 16),
-          Center(child: GestureDetector(onTap: _pick, child: CircleAvatar(radius: 46, backgroundImage: _photo != null ? MemoryImage(base64Decode(_photo!)) : null, child: _photo == null ? const Icon(Icons.camera_alt, size: 32) : null))),
-          const SizedBox(height: 12),
-          SwitchListTile(title: const Text('Privacy: Hide my number/Gmail'), value: _hide, onChanged: (v) async { setState(() => _hide = v); await FirebaseFirestore.instance.collection('users').doc(widget.userId).update({'hideContact': v}); }),
-          ValueListenableBuilder<bool>(valueListenable: darkModeNotifier, builder: (_, dark, __) => SwitchListTile(title: const Text('Dark Mode'), value: dark, onChanged: (v) async { darkModeNotifier.value = v; final p = await SharedPreferences.getInstance(); await p.setBool('darkMode', v); })),
-          ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Logout', style: TextStyle(color: Colors.red)), onTap: () async { final p = await SharedPreferences.getInstance(); await p.clear(); if (!mounted) return; Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); }),
-        ],
-      ),
+      body: ListView(children: [
+        const SizedBox(height: 16),
+        Center(child: GestureDetector(onTap: _pick, child: CircleAvatar(radius: 46, backgroundImage: _photo != null ? MemoryImage(base64Decode(_photo!)) : null, child: _photo == null ? const Icon(Icons.camera_alt, size: 32) : null))),
+        const SizedBox(height: 12),
+        SwitchListTile(title: const Text('Privacy: Hide my number/Gmail'), value: _hide, onChanged: (v) async { setState(() => _hide = v); await FirebaseFirestore.instance.collection('users').doc(widget.userId).update({'hideContact': v}); }),
+        ValueListenableBuilder<bool>(valueListenable: darkModeNotifier, builder: (_, dark, __) => SwitchListTile(title: const Text('Dark Mode'), value: dark, onChanged: (v) async { darkModeNotifier.value = v; final p = await SharedPreferences.getInstance(); await p.setBool('darkMode', v); })),
+        ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Logout', style: TextStyle(color: Colors.red)), onTap: () async { final p = await SharedPreferences.getInstance(); await p.clear(); if (!mounted) return; Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); }),
+      ]),
     );
   }
 }
