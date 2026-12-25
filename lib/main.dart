@@ -368,54 +368,198 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
+class StoryEditorScreen extends StatefulWidget {
+  final String userId, userName, base64Image;
+  const StoryEditorScreen({super.key, required this.userId, required this.userName, required this.base64Image});
+  @override
+  State<StoryEditorScreen> createState() => _StoryEditorScreenState();
+}
+
+class _StoryEditorScreenState extends State<StoryEditorScreen> {
+  final _captionCtrl = TextEditingController();
+  String _audience = 'My contacts';
+  String _overlayText = '';
+  bool _sending = false;
+
+  void _addOverlayText() {
+    final tCtrl = TextEditingController(text: _overlayText);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Text on Photo (Aa)'),
+        content: TextField(controller: tCtrl, autofocus: true, decoration: const InputDecoration(hintText: 'Write text on photo...')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () {
+              setState(() => _overlayText = tCtrl.text.trim());
+              Navigator.pop(ctx);
+            },
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _pickAudience() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: ['My contacts', 'My contacts except...', 'Only share with...'].map((opt) {
+            return RadioListTile<String>(
+              title: Text(opt),
+              value: opt,
+              groupValue: _audience,
+              activeColor: const Color(0xFF00A884),
+              onChanged: (v) {
+                setState(() => _audience = v!);
+                Navigator.pop(ctx);
+              },
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _shareStory() async {
+    setState(() => _sending = true);
+    await FirebaseFirestore.instance.collection('stories').add({
+      'userId': widget.userId,
+      'userName': widget.userName,
+      'type': 'image',
+      'imageData': widget.base64Image,
+      'overlayText': _overlayText,
+      'caption': _captionCtrl.text.trim(),
+      'audience': _audience,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    if (!mounted) return;
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Center(
+                child: Image.memory(base64Decode(widget.base64Image), fit: BoxFit.contain),
+              ),
+            ),
+            if (_overlayText.isNotEmpty)
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  color: Colors.black54,
+                  child: Text(_overlayText, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            Positioned(
+              top: 10, left: 12, right: 12,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  CircleAvatar(
+                    backgroundColor: Colors.black54,
+                    child: IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () => Navigator.pop(context)),
+                  ),
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: Colors.black54,
+                        child: IconButton(
+                          icon: const Icon(Icons.emoji_emotions_outlined, color: Colors.white),
+                          onPressed: () => setState(() => _overlayText = '$_overlayText ❤️'.trim()),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      CircleAvatar(
+                        backgroundColor: Colors.black54,
+                        child: IconButton(icon: const Icon(Icons.title, color: Colors.white), onPressed: _addOverlayText),
+                      ),
+                      const SizedBox(width: 8),
+                      CircleAvatar(
+                        backgroundColor: Colors.black54,
+                        child: IconButton(icon: const Icon(Icons.edit, color: Colors.white), onPressed: _addOverlayText),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 12, right: 12, bottom: 12,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(color: const Color(0xFF1F2C34), borderRadius: BorderRadius.circular(25)),
+                    child: TextField(
+                      controller: _captionCtrl,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        icon: Icon(Icons.add_photo_alternate_outlined, color: Colors.white70),
+                        hintText: 'Add a caption...',
+                        hintStyle: TextStyle(color: Colors.white60),
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      InkWell(
+                        onTap: _pickAudience,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(color: const Color(0xFF1F2C34), borderRadius: BorderRadius.circular(20)),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.track_changes, color: Colors.white70, size: 16),
+                              const SizedBox(width: 6),
+                              Text('Status ($_audience)', style: const TextStyle(color: Colors.white, fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      FloatingActionButton(
+                        backgroundColor: const Color(0xFF25D366),
+                        onPressed: _sending ? null : _shareStory,
+                        child: _sending
+                            ? const CircularProgressIndicator(color: Colors.white)
+                            : const Icon(Icons.send, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class UpdatesStoriesPage extends StatelessWidget {
   final String userId, userName;
   const UpdatesStoriesPage({super.key, required this.userId, required this.userName});
 
   Future<void> _postPhotoStory(BuildContext context) async {
-    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 40, maxWidth: 700);
+    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 45, maxWidth: 800);
     if (img == null) return;
     final b64 = base64Encode(await File(img.path).readAsBytes());
     if (!context.mounted) return;
-
-    String audience = 'My contacts';
-    final captionCtrl = TextEditingController();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModal) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Choose audience', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-              RadioListTile<String>(title: const Text('My contacts'), value: 'My contacts', groupValue: audience, activeColor: const Color(0xFF00A884), onChanged: (v) => setModal(() => audience = v!)),
-              RadioListTile<String>(title: const Text('My contacts except...'), value: 'My contacts except...', groupValue: audience, activeColor: const Color(0xFF00A884), onChanged: (v) => setModal(() => audience = v!)),
-              RadioListTile<String>(title: const Text('Only share with...'), value: 'Only share with...', groupValue: audience, activeColor: const Color(0xFF00A884), onChanged: (v) => setModal(() => audience = v!)),
-              TextField(controller: captionCtrl, decoration: const InputDecoration(hintText: 'Add caption (Aa)...')),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity, height: 46,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00A884)),
-                  onPressed: () async {
-                    await FirebaseFirestore.instance.collection('stories').add({
-                      'userId': userId, 'userName': userName, 'type': 'image', 'imageData': b64, 'caption': captionCtrl.text.trim(), 'audience': audience, 'createdAt': FieldValue.serverTimestamp(),
-                    });
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  },
-                  icon: const Icon(Icons.send, color: Colors.white),
-                  label: const Text('Share', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (_) => StoryEditorScreen(userId: userId, userName: userName, base64Image: b64)));
   }
 
   Future<void> _postTextStory(BuildContext context) async {
@@ -486,22 +630,23 @@ class UpdatesStoriesPage extends StatelessWidget {
                     title: Text(s['userName'] ?? 'User', style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(s['type'] == 'text' ? (s['text'] ?? '') : '📷 Photo • ${s['audience'] ?? 'My contacts'}'),
                     onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (_) => Dialog(
-                          backgroundColor: Colors.black,
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => Scaffold(
+                            backgroundColor: Colors.black,
+                            appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white), title: Text(s['userName'] ?? '', style: const TextStyle(color: Colors.white))),
+                            body: Stack(
                               children: [
-                                Text(s['userName'] ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
-                                const SizedBox(height: 12),
-                                if (s['type'] == 'image' && s['imageData'] != null)
-                                  Image.memory(base64Decode(s['imageData']), height: 320, fit: BoxFit.contain)
-                                else
-                                  Padding(padding: const EdgeInsets.all(24), child: Text(s['text'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 22), textAlign: TextAlign.center)),
-                                if ((s['caption'] ?? '').toString().isNotEmpty) ...[const SizedBox(height: 10), Text(s['caption'], style: const TextStyle(color: Colors.white70))],
+                                Center(
+                                  child: s['type'] == 'image' && s['imageData'] != null
+                                      ? Image.memory(base64Decode(s['imageData']), fit: BoxFit.contain)
+                                      : Padding(padding: const EdgeInsets.all(24), child: Text(s['text'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 24), textAlign: TextAlign.center)),
+                                ),
+                                if ((s['overlayText'] ?? '').toString().isNotEmpty)
+                                  Center(child: Container(padding: const EdgeInsets.all(10), color: Colors.black54, child: Text(s['overlayText'], style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)))),
+                                if ((s['caption'] ?? '').toString().isNotEmpty)
+                                  Positioned(left: 16, right: 16, bottom: 30, child: Container(padding: const EdgeInsets.all(12), color: Colors.black54, child: Text(s['caption'], style: const TextStyle(color: Colors.white, fontSize: 16), textAlign: TextAlign.center))),
                               ],
                             ),
                           ),
