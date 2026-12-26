@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -368,6 +369,386 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
+class ChannelInfoScreen extends StatefulWidget {
+  final String channelId, channelName, ownerId, ownerName, currentUserId;
+  const ChannelInfoScreen({
+    super.key,
+    required this.channelId,
+    required this.channelName,
+    required this.ownerId,
+    required this.ownerName,
+    required this.currentUserId,
+  });
+  @override
+  State<ChannelInfoScreen> createState() => _ChannelInfoScreenState();
+}
+
+class _ChannelInfoScreenState extends State<ChannelInfoScreen> {
+  bool _notifications = true;
+  String? _photoBase64;
+  String _name = '';
+  String _desc = 'Welcome to our official VEXA channel!';
+
+  bool get _isOwner => widget.ownerId == widget.currentUserId || widget.ownerId.isEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = widget.channelName;
+    _loadChannelData();
+  }
+
+  Future<void> _loadChannelData() async {
+    final doc = await FirebaseFirestore.instance.collection('channels').doc(widget.channelId).get();
+    if (doc.exists && mounted) {
+      final d = doc.data()!;
+      setState(() {
+        _name = d['name'] ?? widget.channelName;
+        _desc = d['description'] ?? _desc;
+        _photoBase64 = d['photoBase64'];
+      });
+    }
+  }
+
+  Future<void> _pickChannelPhoto() async {
+    if (!_isOwner) return;
+    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 40, maxWidth: 500);
+    if (img == null) return;
+    final b64 = base64Encode(await File(img.path).readAsBytes());
+    setState(() => _photoBase64 = b64);
+    await FirebaseFirestore.instance.collection('channels').doc(widget.channelId).update({'photoBase64': b64});
+  }
+
+  void _editChannelDialog() {
+    final nameCtrl = TextEditingController(text: _name);
+    final descCtrl = TextEditingController(text: _desc);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Channel settings'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Channel name')),
+            const SizedBox(height: 10),
+            TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00897B)),
+            onPressed: () async {
+              if (nameCtrl.text.trim().isNotEmpty) {
+                setState(() {
+                  _name = nameCtrl.text.trim();
+                  _desc = descCtrl.text.trim();
+                });
+                await FirebaseFirestore.instance.collection('channels').doc(widget.channelId).update({
+                  'name': _name,
+                  'description': _desc,
+                });
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Save', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteChannel() async {
+    await FirebaseFirestore.instance.collection('channels').doc(widget.channelId).delete();
+    if (!mounted) return;
+    Navigator.pop(context);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7F6),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        title: Row(
+          children: [
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: const Color(0xFFE0F2F1),
+              backgroundImage: _photoBase64 != null ? MemoryImage(base64Decode(_photoBase64!)) : null,
+              child: _photoBase64 == null ? const Icon(Icons.campaign, size: 18, color: Color(0xFF00695C)) : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(_name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87), overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+        actions: [
+          if (_isOwner)
+            PopupMenuButton<String>(
+              onSelected: (v) {
+                if (v == 'edit') _editChannelDialog();
+                if (v == 'delete') _deleteChannel();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Edit channel')),
+                PopupMenuItem(value: 'delete', child: Text('Delete channel', style: TextStyle(color: Colors.red))),
+              ],
+            ),
+        ],
+      ),
+      body: ListView(
+        children: [
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+            child: Column(
+              children: [
+                GestureDetector(
+                  onTap: _pickChannelPhoto,
+                  child: Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 48,
+                        backgroundColor: const Color(0xFFE0F2F1),
+                        backgroundImage: _photoBase64 != null ? MemoryImage(base64Decode(_photoBase64!)) : null,
+                        child: _photoBase64 == null ? const Icon(Icons.campaign, size: 46, color: Color(0xFF00695C)) : null,
+                      ),
+                      if (_isOwner)
+                        const Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: CircleAvatar(radius: 15, backgroundColor: Color(0xFF00A884), child: Icon(Icons.camera_alt, size: 15, color: Colors.white)),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(_name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.black87), textAlign: TextAlign.center),
+                const SizedBox(height: 4),
+                const Text('Channel • 0 followers', style: TextStyle(fontSize: 14, color: Colors.grey)),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _actionCircle(Icons.forward, 'Forward', () async {
+                      await Clipboard.setData(ClipboardData(text: 'Join my VEXA Channel: $_name'));
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Channel link copied!')));
+                    }),
+                    _actionCircle(Icons.share_outlined, 'Share', () async {
+                      await Clipboard.setData(ClipboardData(text: 'Join my VEXA Channel: $_name'));
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Channel invite copied!')));
+                    }),
+                    _actionCircle(Icons.search, 'Search', () => Navigator.pop(context)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_desc, style: const TextStyle(fontSize: 15, color: Colors.black87)),
+                const SizedBox(height: 8),
+                Text('Created on ${DateTime.now().month}/${DateTime.now().day}/${DateTime.now().year}', style: const TextStyle(fontSize: 13, color: Colors.grey)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Text('Insights for last 30 days', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    SizedBox(width: 6),
+                    Icon(Icons.info_outline, size: 17, color: Colors.grey),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(12)),
+                        child: const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('--', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                            SizedBox(height: 4),
+                            Text('Accounts reached', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(12)),
+                        child: const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('--', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                            SizedBox(height: 4),
+                            Text('Net follows', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Text('Insights are available after reaching 100 followers.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            color: Colors.white,
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.notifications_none),
+                  title: const Text('Notifications'),
+                  value: _notifications,
+                  activeColor: const Color(0xFF00897B),
+                  onChanged: (v) => setState(() => _notifications = v),
+                ),
+                const ListTile(
+                  leading: Icon(Icons.public),
+                  title: Text('Public channel'),
+                  subtitle: Text("What you share is visible to anyone, but your phone number isn't."),
+                ),
+                if (_isOwner)
+                  ListTile(
+                    leading: const Icon(Icons.settings_outlined),
+                    title: const Text('Channel settings'),
+                    onTap: _editChannelDialog,
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.warning_amber_rounded),
+                  title: const Text('Channel alerts'),
+                  onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No alerts. Your channel is in good standing!'))),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('0 followers', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
+                      Icon(Icons.search, color: Colors.grey),
+                    ],
+                  ),
+                ),
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.person_add, color: Colors.white, size: 20)),
+                  title: const Text('Invite followers', style: TextStyle(fontWeight: FontWeight.w600)),
+                  onTap: () async {
+                    await Clipboard.setData(ClipboardData(text: 'Follow my VEXA Channel: $_name'));
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invite link copied!')));
+                  },
+                ),
+                if (_isOwner)
+                  ListTile(
+                    leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.add, color: Colors.white, size: 22)),
+                    title: const Text('Invite admins', style: TextStyle(fontWeight: FontWeight.w600)),
+                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Admin invite ready'))),
+                  ),
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.link, color: Colors.white, size: 20)),
+                  title: const Text('Channel link', style: TextStyle(fontWeight: FontWeight.w600)),
+                  onTap: () async {
+                    await Clipboard.setData(ClipboardData(text: 'https://vexa.app{widget.channelId}'));
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Channel link copied!')));
+                  },
+                ),
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFE0F2F1), child: Icon(Icons.person, color: Color(0xFF00695C))),
+                  title: Text(_isOwner ? 'You' : widget.ownerName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text("You're not visible to followers"),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(color: const Color(0xFFD8FDD2), borderRadius: BorderRadius.circular(12)),
+                    child: const Text('Owner', style: TextStyle(color: Color(0xFF00695C), fontSize: 12, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('You can only view individual followers who are contacts.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            color: Colors.white,
+            child: Column(
+              children: [
+                if (_isOwner) ...[
+                  ListTile(
+                    leading: const Icon(Icons.arrow_forward, color: Color(0xFF00897B)),
+                    title: const Text('Transfer ownership', style: TextStyle(color: Color(0xFF00897B), fontWeight: FontWeight.w600)),
+                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select a contact to transfer ownership'))),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.delete_outline, color: Colors.red),
+                    title: const Text('Delete channel', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),
+                    onTap: _deleteChannel,
+                  ),
+                ],
+                ListTile(
+                  leading: const Icon(Icons.thumb_down_alt_outlined, color: Colors.red),
+                  title: const Text('Report channel', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),
+                  onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Channel report submitted to AFG Soft'))),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  Widget _actionCircle(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Column(
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade300)),
+            child: Icon(icon, color: const Color(0xFF00897B)),
+          ),
+          const SizedBox(height: 6),
+          Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+        ],
+      ),
+    );
+  }
+}
+
 class ChannelDetailScreen extends StatefulWidget {
   final String channelId, channelName, ownerId, ownerName, currentUserId;
   const ChannelDetailScreen({
@@ -430,12 +811,36 @@ class _ChannelDetailScreenState extends State<ChannelDetailScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF00695C),
         iconTheme: const IconThemeData(color: Colors.white),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.channelName, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-            Text('Public Channel • ${widget.ownerName}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          ],
+        title: InkWell(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ChannelInfoScreen(
+                  channelId: widget.channelId,
+                  channelName: widget.channelName,
+                  ownerId: widget.ownerId,
+                  ownerName: widget.ownerName,
+                  currentUserId: widget.currentUserId,
+                ),
+              ),
+            );
+          },
+          child: Row(
+            children: [
+              const CircleAvatar(radius: 18, backgroundColor: Colors.white24, child: Icon(Icons.campaign, color: Colors.white, size: 20)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.channelName, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+                    Text('Public Channel • ${widget.ownerName}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           if (!_isOwner)
@@ -1024,344 +1429,4 @@ class UpdatesStoriesPage extends StatelessWidget {
                             appBar: AppBar(
                               backgroundColor: Colors.black,
                               iconTheme: const IconThemeData(color: Colors.white),
-                              title: Text(isMyStory ? 'My status' : (s['userName'] ?? ''), style: const TextStyle(color: Colors.white)),
-                              actions: [
-                                PopupMenuButton<String>(
-                                  color: Colors.white,
-                                  icon: const Icon(Icons.more_vert, color: Colors.white),
-                                  onSelected: (v) async {
-                                    if (v == 'delete' && isMyStory) {
-                                      await doc.reference.delete();
-                                      if (context.mounted) Navigator.pop(context);
-                                    } else if (v == 'save') {
-                                      if (context.mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to VEXA!')));
-                                      }
-                                    }
-                                  },
-                                  itemBuilder: (_) => [
-                                    const PopupMenuItem(value: 'forward', child: Text('Forward')),
-                                    const PopupMenuItem(value: 'save', child: Text('Save')),
-                                    if (isMyStory) const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            body: Stack(
-                              children: [
-                                Center(
-                                  child: s['type'] == 'image' && s['imageData'] != null
-                                      ? Image.memory(base64Decode(s['imageData']), fit: BoxFit.contain)
-                                      : Padding(padding: const EdgeInsets.all(24), child: Text(s['text'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 24), textAlign: TextAlign.center)),
-                                ),
-                                if ((s['overlayText'] ?? '').toString().isNotEmpty)
-                                  Center(child: Container(padding: const EdgeInsets.all(10), color: Colors.black54, child: Text(s['overlayText'], style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)))),
-                                if ((s['caption'] ?? '').toString().isNotEmpty)
-                                  Positioned(left: 16, right: 16, bottom: 30, child: Container(padding: const EdgeInsets.all(12), color: Colors.black54, child: Text(s['caption'], style: const TextStyle(color: Colors.white, fontSize: 16), textAlign: TextAlign.center))),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                }).toList(),
-              );
-            },
-          ),
-          const Divider(),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Channels', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              TextButton.icon(
-                onPressed: () {
-                  final chCtrl = TextEditingController();
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('Create Channel'),
-                      content: TextField(controller: chCtrl, decoration: const InputDecoration(hintText: 'Channel Name')),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                        ElevatedButton(
-                          onPressed: () async {
-                            if (chCtrl.text.trim().isNotEmpty) {
-                              await FirebaseFirestore.instance.collection('channels').add({
-                                'name': chCtrl.text.trim(),
-                                'owner': userName,
-                                'ownerId': userId,
-                              });
-                            }
-                            if (ctx.mounted) Navigator.pop(ctx);
-                          },
-                          child: const Text('Create'),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.add),
-                label: const Text('Create'),
-              ),
-            ],
-          ),
-          StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance.collection('channels').snapshots(),
-            builder: (_, snap) {
-              if (!snap.hasData) return const SizedBox();
-              return Column(
-                children: snap.data!.docs.map((d) {
-                  final c = d.data() as Map<String, dynamic>;
-                  final chName = c['name'] ?? 'VEXA Channel';
-                  final ownerName = c['owner'] ?? 'AFG Soft';
-                  final ownerId = c['ownerId'] ?? '';
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(backgroundColor: Color(0xFFE0F2F1), child: Icon(Icons.campaign, color: Color(0xFF00695C))),
-                    title: Text(chName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('Channel • $ownerName (Tap to open)'),
-                    trailing: const Icon(Icons.chevron_right, color: Colors.grey),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ChannelDetailScreen(
-                            channelId: d.id,
-                            channelName: chName,
-                            ownerId: ownerId,
-                            ownerName: ownerName,
-                            currentUserId: userId,
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                }).toList(),
-              );
-            },
-          ),
-        ],
-      ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FloatingActionButton.small(
-            heroTag: 'txt_story',
-            backgroundColor: Colors.grey.shade200,
-            onPressed: () => _postTextStory(context),
-            child: const Icon(Icons.edit, color: Colors.black87),
-          ),
-          const SizedBox(height: 12),
-          FloatingActionButton(
-            heroTag: 'cam_story',
-            backgroundColor: const Color(0xFF00A884),
-            onPressed: () => _postPhotoStory(context),
-            child: const Icon(Icons.add_a_photo, color: Colors.white),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class ChatScreen extends StatefulWidget {
-  final String currentUserId, currentUserName, friendId, friendName;
-  final bool isOnline;
-  const ChatScreen({super.key, required this.currentUserId, required this.currentUserName, required this.friendId, required this.friendName, required this.isOnline});
-  @override
-  State<ChatScreen> createState() => _ChatScreenState();
-}
-
-class _ChatScreenState extends State<ChatScreen> {
-  final _ctrl = TextEditingController();
-  final Set<String> _selectedIds = {};
-  final Map<String, bool> _selectedIsMe = {};
-
-  String get _room => ([widget.currentUserId, widget.friendId]..sort()).join('_');
-
-  void _send() async {
-    final t = _ctrl.text.trim();
-    if (t.isEmpty) return;
-    _ctrl.clear();
-    await FirebaseFirestore.instance.collection('chats').doc(_room).collection('messages').add({
-      'type': 'text', 'senderId': widget.currentUserId, 'text': t, 'status': widget.isOnline ? 'delivered' : 'sent', 'timestamp': FieldValue.serverTimestamp(),
-    });
-  }
-
-  Future<void> _sendPhoto() async {
-    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 35, maxWidth: 600);
-    if (img == null) return;
-    final b64 = base64Encode(await File(img.path).readAsBytes());
-    await FirebaseFirestore.instance.collection('chats').doc(_room).collection('messages').add({
-      'type': 'image', 'senderId': widget.currentUserId, 'imageData': b64, 'status': widget.isOnline ? 'delivered' : 'sent', 'timestamp': FieldValue.serverTimestamp(),
-    });
-  }
-
-  void _showWhatsAppDeleteDialog() {
-    final count = _selectedIds.length;
-    final allAreMine = _selectedIds.every((id) => _selectedIsMe[id] == true);
-    final idsToDelete = List<String>.from(_selectedIds);
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text(count == 1 ? 'Delete message?' : 'Delete $count messages?', style: const TextStyle(fontSize: 16, color: Colors.black54, fontWeight: FontWeight.normal)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (allAreMine)
-              TextButton(
-                onPressed: () async {
-                  Navigator.pop(ctx);
-                  setState(() { _selectedIds.clear(); _selectedIsMe.clear(); });
-                  for (var id in idsToDelete) {
-                    await FirebaseFirestore.instance.collection('chats').doc(_room).collection('messages').doc(id).delete();
-                  }
-                },
-                child: const Text('Delete for everyone', style: TextStyle(color: Color(0xFF00897B), fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
-            TextButton(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                setState(() { _selectedIds.clear(); _selectedIsMe.clear(); });
-                for (var id in idsToDelete) {
-                  await FirebaseFirestore.instance.collection('chats').doc(_room).collection('messages').doc(id).update({'hiddenFor': FieldValue.arrayUnion([widget.currentUserId])});
-                }
-              },
-              child: const Text('Delete for me', style: TextStyle(color: Color(0xFF00897B), fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Color(0xFF00897B), fontSize: 16, fontWeight: FontWeight.bold))),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isSelecting = _selectedIds.isNotEmpty;
-    return Scaffold(
-      backgroundColor: const Color(0xFFECE5DD),
-      appBar: isSelecting
-          ? AppBar(
-              backgroundColor: const Color(0xFF004D40),
-              leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => setState(() { _selectedIds.clear(); _selectedIsMe.clear(); })),
-              title: Text('${_selectedIds.length}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-              actions: [IconButton(icon: const Icon(Icons.delete_outline, color: Colors.white), onPressed: _showWhatsAppDeleteDialog)],
-            )
-          : AppBar(
-              backgroundColor: const Color(0xFF00695C),
-              iconTheme: const IconThemeData(color: Colors.white),
-              title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(widget.friendName, style: const TextStyle(color: Colors.white, fontSize: 17)),
-                Text(widget.isOnline ? 'Online' : 'Offline', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-              ]),
-            ),
-      body: Column(
-        children: [
-          Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('chats').doc(_room).collection('messages').orderBy('timestamp').snapshots(),
-              builder: (_, snap) {
-                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                final docs = snap.data!.docs.where((d) {
-                  final m = d.data() as Map<String, dynamic>;
-                  return !List<String>.from(m['hiddenFor'] ?? []).contains(widget.currentUserId);
-                }).toList();
-                for (var d in docs) {
-                  final m = d.data() as Map<String, dynamic>;
-                  if (m['senderId'] != widget.currentUserId && m['status'] != 'read') d.reference.update({'status': 'read'});
-                }
-                return ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: docs.length,
-                  itemBuilder: (_, i) {
-                    final d = docs[i], m = d.data() as Map<String, dynamic>;
-                    final me = m['senderId'] == widget.currentUserId, isSelected = _selectedIds.contains(d.id);
-                    return GestureDetector(
-                      onLongPress: () => setState(() { _selectedIds.add(d.id); _selectedIsMe[d.id] = me; }),
-                      onTap: isSelecting ? () => setState(() { if (isSelected) { _selectedIds.remove(d.id); _selectedIsMe.remove(d.id); } else { _selectedIds.add(d.id); _selectedIsMe[d.id] = me; } }) : null,
-                      child: Container(
-                        color: isSelected ? const Color(0xFF00A884).withValues(alpha: 0.22) : Colors.transparent,
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Align(
-                          alignment: me ? Alignment.centerRight : Alignment.centerLeft,
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(vertical: 2), padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(color: me ? const Color(0xFFDCF8C6) : Colors.white, borderRadius: BorderRadius.circular(14)),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                if (m['type'] == 'image' && m['imageData'] != null) Image.memory(base64Decode(m['imageData']), width: 200) else Text(m['text'] ?? '', style: const TextStyle(color: Colors.black87, fontSize: 16)),
-                                if (me) Icon(m['status'] == 'sent' ? Icons.done : Icons.done_all, size: 15, color: m['status'] == 'read' ? const Color(0xFF00A884) : Colors.grey),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-          Container(
-            color: Colors.white, padding: const EdgeInsets.all(8),
-            child: Row(children: [
-              IconButton(icon: const Icon(Icons.photo, color: Color(0xFF00796B)), onPressed: _sendPhoto),
-              Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'Message...', border: InputBorder.none))),
-              IconButton(icon: const Icon(Icons.send, color: Color(0xFF00796B)), onPressed: _send),
-            ]),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class SettingsScreen extends StatefulWidget {
-  final String userId, userName;
-  const SettingsScreen({super.key, required this.userId, required this.userName});
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends State<SettingsScreen> {
-  String? _photo;
-  bool _hide = false;
-
-  @override
-  void initState() {
-    super.initState();
-    FirebaseFirestore.instance.collection('users').doc(widget.userId).get().then((d) {
-      if (d.exists && mounted) setState(() { _photo = d['photoBase64']; _hide = d['hideContact'] ?? false; });
-    });
-  }
-
-  Future<void> _pick() async {
-    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 35, maxWidth: 400);
-    if (img == null) return;
-    final b64 = base64Encode(await File(img.path).readAsBytes());
-    setState(() => _photo = b64);
-    await FirebaseFirestore.instance.collection('users').doc(widget.userId).update({'photoBase64': b64});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.userName)),
-      body: ListView(children: [
-        const SizedBox(height: 16),
-        Center(child: GestureDetector(onTap: _pick, child: CircleAvatar(radius: 46, backgroundImage: _photo != null ? MemoryImage(base64Decode(_photo!)) : null, child: _photo == null ? const Icon(Icons.camera_alt, size: 32) : null))),
-        const SizedBox(height: 12),
-        SwitchListTile(title: const Text('Privacy: Hide my number/Gmail'), value: _hide, onChanged: (v) async { setState(() => _hide = v); await FirebaseFirestore.instance.collection('users').doc(widget.userId).update({'hideContact': v}); }),
-        ValueListenableBuilder<bool>(valueListenable: darkModeNotifier, builder: (_, dark, __) => SwitchListTile(title: const Text('Dark Mode'), value: dark, onChanged: (v) async { darkModeNotifier.value = v; final p = await SharedPreferences.getInstance(); await p.setBool('darkMode', v); })),
-        ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Logout', style: TextStyle(color: Colors.red)), onTap: () async { final p = await SharedPreferences.getInstance(); await p.clear(); if (!mounted) return; Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); }),
-      ]),
-    );
-  }
-}
+                              title: Text(isMyStory ? 'My status' : (s['userName
