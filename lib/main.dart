@@ -1410,23 +1410,3 @@ class UpdatesStoriesPage extends StatelessWidget {
                             onSelected: (v) async {
                               if (v == 'delete') {
                                 await doc.reference.delete();
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Status deleted')));
-                                }
-                              }
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
-                            ],
-                          )
-                        : null,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => Scaffold(
-                            backgroundColor: Colors.black,
-                            appBar: AppBar(
-                              backgroundColor: Colors.black,
-                              iconTheme: const IconThemeData(color: Colors.white),
-                              title: Text(isMyStory ? 'My status' : (s['userName
