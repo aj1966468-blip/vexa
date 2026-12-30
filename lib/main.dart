@@ -246,11 +246,315 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class ChannelLinkPage extends StatelessWidget {
+class DeleteChannelConfirmPage extends StatefulWidget {
   final String channelId, channelName;
-  const ChannelLinkPage({super.key, required this.channelId, required this.channelName});
+  const DeleteChannelConfirmPage({super.key, required this.channelId, required this.channelName});
+  @override
+  State<DeleteChannelConfirmPage> createState() => _DeleteChannelConfirmPageState();
+}
+
+class _DeleteChannelConfirmPageState extends State<DeleteChannelConfirmPage> {
+  final _phoneCtrl = TextEditingController();
+  String _country = 'Afghanistan';
+
+  void _confirmDialog() {
+    if (_phoneCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter your phone number or Gmail to confirm')));
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${widget.channelName}?'),
+        content: const Text('This channel and all its updates will be permanently deleted.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await FirebaseFirestore.instance.collection('channels').doc(widget.channelId).delete();
+              if (!mounted) return;
+              Navigator.pop(context);
+              Navigator.pop(context);
+              Navigator.pop(context);
+            },
+            child: const Text('Delete', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7F6),
+      appBar: AppBar(title: const Text('Delete channel')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('To delete, confirm your country code and enter your phone number.', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                  const SizedBox(height: 16),
+                  const Text('Country', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  DropdownButton<String>(
+                    isExpanded: true,
+                    value: _country,
+                    items: const [
+                      DropdownMenuItem(value: 'Afghanistan', child: Text('Afghanistan')),
+                      DropdownMenuItem(value: 'Pakistan', child: Text('Pakistan')),
+                      DropdownMenuItem(value: 'Iran', child: Text('Iran')),
+                    ],
+                    onChanged: (v) => setState(() => _country = v!),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Phone', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  Row(
+                    children: [
+                      const Text('+ 93   ', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      Expanded(child: TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'Phone number'))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 46,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFB71C1C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+                onPressed: _confirmDialog,
+                child: const Text('Delete', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SendLinkToVexaPage extends StatefulWidget {
+  final String currentUserId, linkText, channelName;
+  const SendLinkToVexaPage({super.key, required this.currentUserId, required this.linkText, required this.channelName});
+  @override
+  State<SendLinkToVexaPage> createState() => _SendLinkToVexaPageState();
+}
+
+class _SendLinkToVexaPageState extends State<SendLinkToVexaPage> {
+  final Set<String> _picked = <String>{};
+
+  Future<void> _sendToSelected() async {
+    for (final fid in _picked) {
+      final room = ([widget.currentUserId, fid]..sort()).join('_');
+      await FirebaseFirestore.instance.collection('chats').doc(room).collection('messages').add({
+        'type': 'text', 'senderId': widget.currentUserId, 'text': 'Follow ${widget.channelName} on VEXA:\n${widget.linkText}', 'timestamp': FieldValue.serverTimestamp(),
+      });
+    }
+    if (!mounted) return;
+    Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sent to ${_picked.length} chat(s)!')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Send to... (${_picked.length})')),
+      body: StreamBuilder<QuerySnapshot>(
+        stream: FirebaseFirestore.instance.collection('users').snapshots(),
+        builder: (_, snap) {
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          final users = snap.data!.docs.where((d) => d.id != widget.currentUserId).toList();
+          return ListView.builder(
+            itemCount: users.length,
+            itemBuilder: (_, i) {
+              final d = users[i], m = d.data() as Map<String, dynamic>;
+              final name = (m['name'] ?? 'User').toString();
+              return CheckboxListTile(
+                value: _picked.contains(d.id),
+                activeColor: const Color(0xFF25D366),
+                secondary: CircleAvatar(backgroundColor: const Color(0xFFE0F2F1), child: Text(name.substring(0, 1).toUpperCase())),
+                title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text((m['bio'] ?? '').toString()),
+                onChanged: (v) => setState(() => v == true ? _picked.add(d.id) : _picked.remove(d.id)),
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: _picked.isNotEmpty
+          ? FloatingActionButton(backgroundColor: const Color(0xFF25D366), onPressed: _sendToSelected, child: const Icon(Icons.send, color: Colors.white))
+          : null,
+    );
+  }
+}
+
+class ChannelStatusComposerPage extends StatefulWidget {
+  final String currentUserId, currentUserName, channelName, linkText;
+  const ChannelStatusComposerPage({super.key, required this.currentUserId, required this.currentUserName, required this.channelName, required this.linkText});
+  @override
+  State<ChannelStatusComposerPage> createState() => _ChannelStatusComposerPageState();
+}
+
+class _ChannelStatusComposerPageState extends State<ChannelStatusComposerPage> {
+  final _capCtrl = TextEditingController();
+
+  Future<void> _post() async {
+    final cap = _capCtrl.text.trim();
+    final full = cap.isEmpty ? '📢 ${widget.channelName}\n0 followers\nView channel: ${widget.linkText}' : '$cap\n\n📢 ${widget.channelName}\nView channel: ${widget.linkText}';
+    await FirebaseFirestore.instance.collection('stories').add({
+      'userId': widget.currentUserId, 'userName': widget.currentUserName, 'type': 'text', 'text': full, 'audience': 'My contacts', 'createdAt': FieldValue.serverTimestamp(),
+    });
+    if (!mounted) return;
+    Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Channel card shared to your status!')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF263238),
+      appBar: AppBar(backgroundColor: Colors.transparent, iconTheme: const IconThemeData(color: Colors.white)),
+      body: Column(
+        children: [
+          const Spacer(),
+          Container(
+            width: 280, padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+            child: Column(
+              children: [
+                const CircleAvatar(radius: 34, backgroundColor: Color(0xFFE0F2F1), child: Icon(Icons.campaign, size: 36, color: Color(0xFF00695C))),
+                const SizedBox(height: 10),
+                Text(widget.channelName, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
+                const Text('0 followers', style: TextStyle(color: Colors.grey)),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(color: const Color(0xFF25D366), borderRadius: BorderRadius.circular(20)),
+                  child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.track_changes, color: Colors.white, size: 18), SizedBox(width: 6), Text('View channel', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _capCtrl,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(hintText: 'Add a caption...', hintStyle: const TextStyle(color: Colors.white60), filled: true, fillColor: const Color(0xFF1F2C34), border: OutlineInputBorder(borderRadius: BorderRadius.circular(25), borderSide: BorderSide.none)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                FloatingActionButton(backgroundColor: const Color(0xFF25D366), onPressed: _post, child: const Icon(Icons.send, color: Colors.white)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ChannelQrPage extends StatelessWidget {
+  final String channelName, linkText;
+  const ChannelQrPage({super.key, required this.channelName, required this.linkText});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7F6),
+      appBar: AppBar(
+        title: const Text('QR code'),
+        actions: [
+          IconButton(icon: const Icon(Icons.share), onPressed: () { Clipboard.setData(ClipboardData(text: linkText)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Channel QR link copied!'))); }),
+        ],
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+                child: Column(
+                  children: [
+                    const CircleAvatar(radius: 26, backgroundColor: Color(0xFFE0F2F1), child: Icon(Icons.campaign, color: Color(0xFF00695C), size: 28)),
+                    const SizedBox(height: 8),
+                    Text(channelName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const Text('VEXA channel', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                    const SizedBox(height: 16),
+                    const Icon(Icons.qr_code_2, size: 210, color: Color(0xFF00695C)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text('If this channel QR code is shared with someone, they can scan it with their camera to view and follow your channel.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ChannelLinkPage extends StatelessWidget {
+  final String channelId, channelName, currentUserId, currentUserName;
+  const ChannelLinkPage({super.key, required this.channelId, required this.channelName, required this.currentUserId, required this.currentUserName});
 
   String get _url => 'https://vexa.app';
+
+  void _openShareSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Share', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('Follow the $channelName channel on VEXA:\n$_url', maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(icon: const Icon(Icons.copy, color: Color(0xFF00897B)), onPressed: () { Clipboard.setData(ClipboardData(text: _url)); Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied!'))); }),
+            ),
+            const Divider(),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _shareIcon(Icons.chat, 'VEXA', () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => SendLinkToVexaPage(currentUserId: currentUserId, linkText: _url, channelName: channelName))); }),
+                _shareIcon(Icons.track_changes, 'Status', () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelStatusComposerPage(currentUserId: currentUserId, currentUserName: currentUserName, channelName: channelName, linkText: _url))); }),
+                _shareIcon(Icons.qr_code, 'QR Code', () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelQrPage(channelName: channelName, linkText: _url))); }),
+                _shareIcon(Icons.copy, 'Copy', () { Clipboard.setData(ClipboardData(text: _url)); Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied!'))); }),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _shareIcon(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Column(children: [CircleAvatar(radius: 24, backgroundColor: const Color(0xFFE0F2F1), child: Icon(icon, color: const Color(0xFF00695C))), const SizedBox(height: 6), Text(label, style: const TextStyle(fontSize: 12))]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -267,23 +571,11 @@ class ChannelLinkPage extends StatelessWidget {
             subtitle: Text(_url, style: const TextStyle(color: Color(0xFF00897B))),
           ),
           const Divider(),
-          ListTile(leading: const Icon(Icons.forward, color: Color(0xFF00897B)), title: const Text('Send link via VEXA'), onTap: () { Clipboard.setData(ClipboardData(text: _url)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied!'))); }),
-          ListTile(
-            leading: const Icon(Icons.track_changes, color: Color(0xFF00897B)),
-            title: const Text('Share to my status'),
-            onTap: () async {
-              final p = await SharedPreferences.getInstance();
-              await FirebaseFirestore.instance.collection('stories').add({'userId': p.getString('userId') ?? '', 'userName': p.getString('userName') ?? 'User', 'type': 'text', 'text': 'Join $channelName:\n$_url', 'audience': 'My contacts', 'createdAt': FieldValue.serverTimestamp()});
-              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Shared to status!')));
-            },
-          ),
+          ListTile(leading: const Icon(Icons.forward, color: Color(0xFF00897B)), title: const Text('Send link via VEXA'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SendLinkToVexaPage(currentUserId: currentUserId, linkText: _url, channelName: channelName)))),
+          ListTile(leading: const Icon(Icons.track_changes, color: Color(0xFF00897B)), title: const Text('Share to my status'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelStatusComposerPage(currentUserId: currentUserId, currentUserName: currentUserName, channelName: channelName, linkText: _url)))),
           ListTile(leading: const Icon(Icons.copy, color: Color(0xFF00897B)), title: const Text('Copy link'), onTap: () { Clipboard.setData(ClipboardData(text: _url)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied!'))); }),
-          ListTile(leading: const Icon(Icons.share, color: Color(0xFF00897B)), title: const Text('Share link'), onTap: () { Clipboard.setData(ClipboardData(text: _url)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied!'))); }),
-          ListTile(
-            leading: const Icon(Icons.qr_code, color: Color(0xFF00897B)),
-            title: const Text('QR code'),
-            onTap: () => showDialog(context: context, builder: (ctx) => AlertDialog(title: Text(channelName), content: const Icon(Icons.qr_code_2, size: 160), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))])),
-          ),
+          ListTile(leading: const Icon(Icons.share, color: Color(0xFF00897B)), title: const Text('Share link'), onTap: () => _openShareSheet(context)),
+          ListTile(leading: const Icon(Icons.qr_code, color: Color(0xFF00897B)), title: const Text('QR code'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelQrPage(channelName: channelName, linkText: _url)))),
         ],
       ),
     );
@@ -339,8 +631,8 @@ class _ChannelInvitePageState extends State<ChannelInvitePage> {
 }
 
 class ChannelInfoScreen extends StatefulWidget {
-  final String channelId, channelName, ownerId, ownerName, currentUserId;
-  const ChannelInfoScreen({super.key, required this.channelId, required this.channelName, required this.ownerId, required this.ownerName, required this.currentUserId});
+  final String channelId, channelName, ownerId, ownerName, currentUserId, currentUserName;
+  const ChannelInfoScreen({super.key, required this.channelId, required this.channelName, required this.ownerId, required this.ownerName, required this.currentUserId, required this.currentUserName});
   @override
   State<ChannelInfoScreen> createState() => _ChannelInfoScreenState();
 }
@@ -409,15 +701,26 @@ class _ChannelInfoScreenState extends State<ChannelInfoScreen> {
     );
   }
 
-  void _openAlerts() {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Channel alerts')), body: const Center(child: Text('No alerts. Your channel is visible to everyone!', style: TextStyle(fontSize: 16))))));
-  }
-
-  Future<void> _deleteChannel() async {
-    await FirebaseFirestore.instance.collection('channels').doc(widget.channelId).delete();
-    if (!mounted) return;
-    Navigator.pop(context);
-    Navigator.pop(context);
+  void _showReportDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        icon: const Icon(Icons.thumb_down_alt_outlined, size: 32, color: Colors.black87),
+        title: const Text('Report to VEXA'),
+        content: const Text('No one in the channel will know about this report.', textAlign: TextAlign.center),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Color(0xFF00897B)))),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report submitted to AFG Soft')));
+            },
+            child: const Text('Report', style: TextStyle(color: Color(0xFF00897B), fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -442,8 +745,8 @@ class _ChannelInfoScreenState extends State<ChannelInfoScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    IconButton(icon: const Icon(Icons.forward, color: Color(0xFF00897B)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelLinkPage(channelId: widget.channelId, channelName: _name)))),
-                    IconButton(icon: const Icon(Icons.share, color: Color(0xFF00897B)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelLinkPage(channelId: widget.channelId, channelName: _name)))),
+                    IconButton(icon: const Icon(Icons.forward, color: Color(0xFF00897B)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelLinkPage(channelId: widget.channelId, channelName: _name, currentUserId: widget.currentUserId, currentUserName: widget.currentUserName)))),
+                    IconButton(icon: const Icon(Icons.share, color: Color(0xFF00897B)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelLinkPage(channelId: widget.channelId, channelName: _name, currentUserId: widget.currentUserId, currentUserName: widget.currentUserName)))),
                     IconButton(icon: const Icon(Icons.search, color: Color(0xFF00897B)), onPressed: () => Navigator.pop(context)),
                   ],
                 ),
@@ -470,29 +773,24 @@ class _ChannelInfoScreenState extends State<ChannelInfoScreen> {
                 SwitchListTile(title: const Text('Notifications'), value: _notif, onChanged: (v) => setState(() => _notif = v)),
                 const ListTile(leading: Icon(Icons.public), title: Text('Public channel'), subtitle: Text("What you share is visible to anyone, but your phone number isn't.")),
                 if (_isOwner) ListTile(leading: const Icon(Icons.settings), title: const Text('Channel settings'), onTap: _openSettings),
-                ListTile(leading: const Icon(Icons.warning_amber), title: const Text('Channel alerts'), onTap: _openAlerts),
-                ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.person_add, color: Colors.white)),
-                  title: const Text('Invite followers'),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelInvitePage(currentUserId: widget.currentUserId, title: 'Invite followers', infoText: 'Only contacts who have you in their address book will receive your invite.', buttonLabel: 'Send invites'))),
-                ),
-                if (_isOwner)
-                  ListTile(
-                    leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.add, color: Colors.white)),
-                    title: const Text('Invite admins'),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelInvitePage(currentUserId: widget.currentUserId, title: 'Invite admins', infoText: 'Admins can send updates, change the channel profile and see your phone number.', buttonLabel: 'Invite admins'))),
-                  ),
-                ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.link, color: Colors.white)),
-                  title: const Text('Channel link'),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelLinkPage(channelId: widget.channelId, channelName: _name))),
-                ),
+                ListTile(leading: const Icon(Icons.warning_amber), title: const Text('Channel alerts'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Channel alerts')), body: const Center(child: Text('No alerts. Your channel is visible to everyone!')))))),
+                ListTile(leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.person_add, color: Colors.white)), title: const Text('Invite followers'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelInvitePage(currentUserId: widget.currentUserId, title: 'Invite followers', infoText: 'Only contacts who have you in their address book will receive your invite.', buttonLabel: 'Send invites')))),
+                if (_isOwner) ListTile(leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.add, color: Colors.white)), title: const Text('Invite admins'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelInvitePage(currentUserId: widget.currentUserId, title: 'Invite admins', infoText: 'Admins can send updates, change the channel profile and see your phone number.', buttonLabel: 'Invite admins')))),
+                ListTile(leading: const CircleAvatar(backgroundColor: Color(0xFF25D366), child: Icon(Icons.link, color: Colors.white)), title: const Text('Channel link'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelLinkPage(channelId: widget.channelId, channelName: _name, currentUserId: widget.currentUserId, currentUserName: widget.currentUserName)))),
                 ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(_isOwner ? 'You' : widget.ownerName), subtitle: const Text("You're not visible to followers"), trailing: const Chip(label: Text('Owner'))),
                 if (_isOwner) ...[
                   ListTile(leading: const Icon(Icons.arrow_forward, color: Color(0xFF00897B)), title: const Text('Transfer ownership', style: TextStyle(color: Color(0xFF00897B))), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelInvitePage(currentUserId: widget.currentUserId, title: 'Transfer ownership', infoText: 'Select a contact to transfer ownership.', buttonLabel: 'Transfer')))),
-                  ListTile(leading: const Icon(Icons.delete, color: Colors.red), title: const Text('Delete channel', style: TextStyle(color: Colors.red)), onTap: _deleteChannel),
+                  ListTile(
+                    leading: const Icon(Icons.delete, color: Colors.red),
+                    title: const Text('Delete channel', style: TextStyle(color: Colors.red)),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DeleteChannelConfirmPage(channelId: widget.channelId, channelName: _name))),
+                  ),
                 ],
-                ListTile(leading: const Icon(Icons.thumb_down, color: Colors.red), title: const Text('Report channel', style: TextStyle(color: Colors.red)), onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report submitted')))),
+                ListTile(
+                  leading: const Icon(Icons.thumb_down, color: Colors.red),
+                  title: const Text('Report channel', style: TextStyle(color: Colors.red)),
+                  onTap: _showReportDialog,
+                ),
               ],
             ),
           ),
@@ -503,8 +801,8 @@ class _ChannelInfoScreenState extends State<ChannelInfoScreen> {
 }
 
 class ChannelDetailScreen extends StatefulWidget {
-  final String channelId, channelName, ownerId, ownerName, currentUserId;
-  const ChannelDetailScreen({super.key, required this.channelId, required this.channelName, required this.ownerId, required this.ownerName, required this.currentUserId});
+  final String channelId, channelName, ownerId, ownerName, currentUserId, currentUserName;
+  const ChannelDetailScreen({super.key, required this.channelId, required this.channelName, required this.ownerId, required this.ownerName, required this.currentUserId, required this.currentUserName});
   @override
   State<ChannelDetailScreen> createState() => _ChannelDetailScreenState();
 }
@@ -534,7 +832,7 @@ class _ChannelDetailScreenState extends State<ChannelDetailScreen> {
         backgroundColor: const Color(0xFF00695C),
         iconTheme: const IconThemeData(color: Colors.white),
         title: InkWell(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelInfoScreen(channelId: widget.channelId, channelName: widget.channelName, ownerId: widget.ownerId, ownerName: widget.ownerName, currentUserId: widget.currentUserId))),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelInfoScreen(channelId: widget.channelId, channelName: widget.channelName, ownerId: widget.ownerId, ownerName: widget.ownerName, currentUserId: widget.currentUserId, currentUserName: widget.currentUserName))),
           child: Row(children: [
             const CircleAvatar(radius: 18, backgroundColor: Colors.white24, child: Icon(Icons.campaign, color: Colors.white)),
             const SizedBox(width: 10),
@@ -628,7 +926,7 @@ class UpdatesStoriesPage extends StatelessWidget {
                     title: Text(isMe ? 'My status' : (s['userName'] ?? 'User').toString()),
                     subtitle: Text((s['audience'] ?? 'My contacts').toString()),
                     trailing: isMe ? IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => doc.reference.delete()) : null,
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white)), body: Center(child: s['imageData'] != null ? Image.memory(base64Decode(s['imageData'])) : Text((s['text'] ?? '').toString(), style: const TextStyle(color: Colors.white)))))),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white)), body: Center(child: s['imageData'] != null ? Image.memory(base64Decode(s['imageData'])) : Padding(padding: const EdgeInsets.all(24), child: Text((s['text'] ?? '').toString(), style: const TextStyle(color: Colors.white, fontSize: 22), textAlign: TextAlign.center)))))),
                   );
                 }).toList(),
               );
@@ -659,7 +957,7 @@ class UpdatesStoriesPage extends StatelessWidget {
                     leading: const CircleAvatar(child: Icon(Icons.campaign)),
                     title: Text((c['name'] ?? 'Channel').toString()),
                     subtitle: Text('Channel • ${c['owner'] ?? ''}'),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelDetailScreen(channelId: d.id, channelName: (c['name'] ?? 'Channel').toString(), ownerId: (c['ownerId'] ?? '').toString(), ownerName: (c['owner'] ?? '').toString(), currentUserId: userId))),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelDetailScreen(channelId: d.id, channelName: (c['name'] ?? 'Channel').toString(), ownerId: (c['ownerId'] ?? '').toString(), ownerName: (c['owner'] ?? '').toString(), currentUserId: userId, currentUserName: userName))),
                   );
                 }).toList(),
               );
@@ -745,21 +1043,17 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
-class SettingsScreen extends StatefulWidget {
+class SettingsScreen extends StatelessWidget {
   final String userId, userName;
   const SettingsScreen({super.key, required this.userId, required this.userName});
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
 
-class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.userName)),
+      appBar: AppBar(title: Text(userName)),
       body: ListView(children: [
         ValueListenableBuilder<bool>(valueListenable: darkModeNotifier, builder: (_, dark, __) => SwitchListTile(title: const Text('Dark Mode'), value: dark, onChanged: (v) async { darkModeNotifier.value = v; final p = await SharedPreferences.getInstance(); await p.setBool('darkMode', v); })),
-        ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Logout', style: TextStyle(color: Colors.red)), onTap: () async { final p = await SharedPreferences.getInstance(); await p.clear(); if (!mounted) return; Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); }),
+        ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Logout', style: TextStyle(color: Colors.red)), onTap: () async { final p = await SharedPreferences.getInstance(); await p.clear(); if (!context.mounted) return; Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); }),
       ]),
     );
   }
